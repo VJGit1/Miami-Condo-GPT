@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import ast
 import json
+import math
 import os
 from html import escape
 from typing import Any, Optional, Type
 
+import requests
 from googlemaps import Client as GoogleMaps
 from langchain.agents.agent_toolkits import create_retriever_tool
 from langchain.tools import BaseTool
@@ -17,6 +19,8 @@ from langchain_openai import OpenAIEmbeddings
 from pydantic import BaseModel, ConfigDict, Field
 
 from sql_gateway import safe_run
+
+PLACES_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
 
 
 # --- Schema Models for Tools ---
@@ -54,10 +58,15 @@ class PlacesInput(BaseModel):
         default=None,
         description="Latitude and longitude of the search center as 'lat,lng'",
     )
-    radius: int = Field(default=5000, description="Search radius in meters")
-    type: str = Field(default="school", description="Google Places type, such as school")
+    radius: Optional[int] = Field(
+        default=None, ge=1, le=50000, description="Optional maximum straight-line distance in meters",
+    )
+    type: str = Field(
+        default="",
+        description="Google Places type. Pass school only when the user asked for schools.",
+    )
     limit: int = Field(
-        default=3,
+        default=5,
         description="How many places to return. Use the count the user asked for. Maximum 5.",
     )
 
@@ -126,57 +135,115 @@ class DirectionsTool(BaseTool):
 class PlacesTool(BaseTool):
     name: str = "google_places"
     description: str = (
-        "Search Google Places. Input a query plus optional location ('lat,lng'), "
-        "radius in meters (default 5000), type (default school), and limit "
-        "(the count the user asked for, maximum 5)."
+        "Search Google Places. Pass location as 'lat,lng' to rank by distance. "
+        "Pass radius in meters if the user asks for a maximum distance. "
+        "Pass type only when the user asked for that type, and school only for schools. "
+        "Pass limit as the count the user asked for, maximum 5."
     )
     args_schema: Type[BaseModel] = PlacesInput
-    gmaps_client: Any = None
 
     def _run(
         self,
         query: str,
         location: Optional[str] = None,
-        radius: int = 5000,
-        type: str = "school",
-        limit: int = 3,
+        radius: Optional[int] = None,
+        type: str = "",
+        limit: int = 5,
     ) -> str:
         api_key = os.getenv("GPLACES_API_KEY")
-        if self.gmaps_client is None and not api_key:
+        if not api_key:
             return "Google Places is unavailable because GPLACES_API_KEY is not set."
+        if radius is not None and not location:
+            return "Google Places requires a location when a radius is specified."
+        origin = None
+        body: dict[str, Any] = {"textQuery": query, "pageSize": 20}
+        if type.strip():
+            body.update(includedType=type.strip(), strictTypeFiltering=True)
+        if location:
+            try:
+                lat, lon = map(float, location.split(",", 1))
+            except ValueError:
+                return "Google Places location must be a latitude and longitude in 'lat,lng' format."
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                return "Google Places location is outside the valid latitude or longitude range."
+            origin = (lat, lon)
+            body.update(
+                rankPreference="DISTANCE",
+                locationBias={"circle": {
+                    "center": {"latitude": lat, "longitude": lon},
+                    "radius": radius if radius is not None else 5000,
+                }},
+            )
         try:
-            client = self.gmaps_client or GoogleMaps(api_key)
-            kwargs: dict[str, Any] = {"query": query}
-            if location and str(location).strip():
-                lat_str, lng_str = [part.strip() for part in str(location).split(",", 1)]
-                kwargs["location"] = (float(lat_str), float(lng_str))
-                kwargs["radius"] = int(radius)
-            if type:
-                kwargs["type"] = type
-            results = client.places(**kwargs)
-            places = results.get("results", []) if isinstance(results, dict) else []
-            if not places:
-                return f"No places found for {query}."
-            lines = []
-            for place in places[:_place_limit(limit)]:
-                name = place.get("name", "")
-                address = place.get("formatted_address") or place.get("vicinity") or ""
-                loc = place.get("geometry", {}).get("location", {})
-                lines.append(
-                    f"{name} | {address} | lat: {loc.get('lat')}, lon: {loc.get('lng')}"
-                )
-            return "\n".join(lines)
-        except Exception as exc:
-            return f"Error searching places: {str(exc)}"
+            response = requests.post(
+                PLACES_TEXT_SEARCH_URL,
+                headers={
+                    "X-Goog-Api-Key": api_key,
+                    "X-Goog-FieldMask": "places.displayName,places.formattedAddress,places.location",
+                },
+                json=body,
+                timeout=15,
+            )
+            response.raise_for_status()
+            places = response.json().get("places", [])
+        except requests.HTTPError as exc:
+            return f"Google Places error ({exc.response.status_code}). Check that Places API (New) is enabled for this key."
+        except (requests.RequestException, ValueError):
+            return "Google Places could not complete the search. Try again."
+        return _format_places(places, origin, _place_limit(limit), query, radius)
 
 
 def _place_limit(limit: Any) -> int:
-    """Use the requested count, and never return more than 5."""
+    """Use the requested count. An omitted count returns at most 5."""
     try:
         count = int(limit)
     except (TypeError, ValueError):
-        count = 3
+        count = 5
     return min(max(count, 1), 5)
+
+
+def _distance_meters(origin: tuple[float, float], lat: float, lon: float) -> float:
+    radius_m = 6371000.0
+    lat1 = math.radians(origin[0])
+    lat2 = math.radians(lat)
+    d_lat = math.radians(lat - origin[0])
+    d_lon = math.radians(lon - origin[1])
+    chord = math.sin(d_lat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(d_lon / 2) ** 2
+    return 2 * radius_m * math.asin(math.sqrt(min(1.0, chord)))
+
+
+def _format_distance(meters: float) -> str:
+    if meters < 1000:
+        return f"{round(meters)} m"
+    return f"{meters / 1000:.1f} km"
+
+
+def _format_places(
+    places: list, origin: tuple[float, float] | None, count: int, query: str, radius: int | None,
+) -> str:
+    measured = []
+    for place in places:
+        loc = place.get("location", {})
+        lat = loc.get("latitude")
+        lon = loc.get("longitude")
+        if lat is None or lon is None:
+            continue
+        meters = _distance_meters(origin, lat, lon) if origin is not None else 0
+        if radius is None or meters <= radius:
+            measured.append((meters, place, lat, lon))
+    if not measured:
+        if radius is not None:
+            return f"No places found for {query} within {_format_distance(radius)}."
+        return f"No places found for {query}."
+    if origin is not None:
+        measured.sort(key=lambda item: item[0])
+    lines = []
+    for meters, place, lat, lon in measured[:count]:
+        name = place.get("displayName", {}).get("text", "")
+        address = place.get("formattedAddress", "")
+        distance = f"{_format_distance(meters)} straight-line | " if origin is not None else ""
+        lines.append(f"{name} | {address} | {distance}lat: {lat}, lon: {lon}")
+    return "\n".join(lines)
 
 
 class ShowMapTool(BaseTool):
@@ -322,7 +389,7 @@ def setup_tools(db: Any, llm: Any) -> list[BaseTool]:
 
     try:
         tools.append(ShowMapTool(gmaps_client=gmaps_client))
-        tools.append(PlacesTool(gmaps_client=gmaps_client))
+        tools.append(PlacesTool())
     except Exception as exc:
         print(f"Note: Google Places tool unavailable: {exc}")
     try:

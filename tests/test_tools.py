@@ -104,38 +104,71 @@ class TestTools(unittest.TestCase):
         self.assertNotIn("9.0", html)
 
     def test_places_limit_is_capped_at_five(self):
-        class FakePlaces:
-            def places(self, **kwargs):
-                return {
-                    "results": [
-                        {
-                            "name": f"Place {index}",
-                            "formatted_address": f"{index} Example Street",
-                            "geometry": {"location": {"lat": float(index), "lng": float(-index)}},
-                        }
-                        for index in range(1, 8)
-                    ]
-                }
-
-        tool = PlacesTool(gmaps_client=FakePlaces())
-        limited = [line for line in tool._run(query="school", limit=3).splitlines() if line.strip()]
+        tool = PlacesTool()
+        with patch.dict(os.environ, {"GPLACES_API_KEY": "test-key"}), patch("tools.requests.post") as post:
+            post.return_value.json.return_value = {
+                "places": [
+                    {
+                        "displayName": {"text": f"Place {index}"},
+                        "formattedAddress": f"{index} Example Street",
+                        "location": {"latitude": float(index), "longitude": float(-index)},
+                    }
+                    for index in range(1, 8)
+                ]
+            }
+            limited = tool._run(query="school", limit=3).splitlines()
+            capped = tool._run(query="school", limit=99).splitlines()
         self.assertEqual(len(limited), 3)
         self.assertIn("lon:", limited[0])
-        capped = [line for line in tool._run(query="school", limit=99).splitlines() if line.strip()]
         self.assertEqual(len(capped), 5)
+
+    def test_nearby_places_follow_distance_order_and_cap(self):
+        tool = PlacesTool()
+        with patch.dict(os.environ, {"GPLACES_API_KEY": "test-key"}), patch("tools.requests.post") as post:
+            post.return_value.json.return_value = {
+                "places": [
+                    {
+                        "displayName": {"text": f"Place {index}"},
+                        "formattedAddress": f"{index} Example Street",
+                        "location": {"latitude": float(index) / 100, "longitude": 0.0},
+                    }
+                    for index in (4, 1, 6, 2, 7, 3, 5)
+                ]
+            }
+            limited = tool._run(query="school", location="0,0", type="school", limit=2).splitlines()
+            body = post.call_args.kwargs["json"]
+            self.assertEqual(body.get("rankPreference"), "DISTANCE")
+            self.assertEqual(body.get("includedType"), "school")
+            self.assertIn("places:searchText", post.call_args.args[0])
+            capped = tool._run(query="school", location="0,0", type="school", limit=99).splitlines()
+            radius_limited = tool._run(query="library", location="0,0", radius=1200).splitlines()
+            self.assertNotIn("includedType", post.call_args.kwargs["json"])
+            self.assertEqual(post.call_args.kwargs["json"]["locationBias"]["circle"]["radius"], 1200)
+        self.assertEqual(len(limited), 2)
+        self.assertTrue(limited[0].startswith("Place 1 |"))
+        self.assertTrue(limited[1].startswith("Place 2 |"))
+        self.assertIn("lat:", limited[0])
+        self.assertIn("lon:", limited[0])
+        self.assertEqual(len(capped), 5)
+        self.assertTrue(capped[0].startswith("Place 1 |"))
+        self.assertEqual(len(radius_limited), 1)
+        self.assertTrue(radius_limited[0].startswith("Place 1 |"))
 
     def test_render_places_is_one_line_each_without_address_label(self):
         from main import render_places
 
         tool_text = "\n".join(
             [
-                "Place One | 10 Example Street | lat: 1.0, lon: 2.0",
-                "Place Two | 20 Example Street | lat: 3.0, lon: 4.0",
+                "Place One | 10 Example Street | 100 m | lat: 1.0, lon: 2.0",
+                "Place Two | 20 Example Street | 200 m | lat: 3.0, lon: 4.0",
             ]
         )
         html = str(render_places(tool_text))
         lines = [line.strip() for line in html.split("<br>") if line.strip()]
-        self.assertEqual(lines, ["Place One, 10 Example Street", "Place Two, 20 Example Street"])
+        self.assertEqual(
+            lines,
+            ["Place One, 10 Example Street, 100 m", "Place Two, 20 Example Street, 200 m"],
+        )
         self.assertNotIn("Address:", html)
         self.assertNotIn("lat:", html)
         self.assertNotIn("lon:", html)

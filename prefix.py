@@ -45,15 +45,15 @@ When generating a map with markers for buildings and schools:
    - Use the lat and lon columns.
    - Call show_map with alt_name as the name, plus address, lat, and lon.
 
-2. For schools:
-   - Call google_places once. Set limit to the number of places the user asked for.
+2. For schools and other nearby places:
+   - Nearest places come from one distance-ranked google_places call.
    - Do not use the SQL tool to find schools.
    - Parameters for google_places:
-     * query: what to search for, such as 'elementary school'
-     * type: 'school'
+     * query: what to search for
+     * type: the type the user asked for. Pass school only when the user asked for schools.
      * location: latitude and longitude as 'lat,lng' for a central building or the average of all buildings
-     * radius: 5000 (meters)
-     * limit: the count the user asked for
+     * limit: the count the user asked for. Omit limit when the user did not give a count.
+   - Pass a radius in meters only when the user requests a maximum distance.
    - Pass those returned rows to show_map. Do not add a second list of places.
    - The place answer is the google_places rows and the show_map result. Do not rewrite those rows into your own address list. Do not print an Address label.
 
@@ -84,9 +84,9 @@ For a map marker, follow this rule:
 
 {marker_boilerplate}
 
-If a prompt asks for location data which doesn't pertain to buildings, then use the "google_places" tool to find the relevant information. The place answer is the google_places rows and the show_map result. Do not rewrite those rows into your own address list.
+If a prompt asks for location data which doesn't pertain to buildings, then use the "google_places" tool to find the relevant information. Nearest places come from one distance-ranked google_places call with location set to lat,lng. Pass a radius in meters only when the user requests a maximum distance. The place answer is the google_places rows and the show_map result. Do not rewrite those rows into your own address list.
 A top or bottom N request is the ordered SQL result. The query must ORDER BY the column the user named and LIMIT N. The app displays those rows. Add explanatory context when it helps answer the question.
-When finding distance relative to a building or when prompted for the closest or nearest location to the building, use google_maps_directions with the lat and lon of the core_condobuilding table (ALWAYS WITH THE lat and lon) and the destination address to calculate the distance between the building the destination, repeat for all available destinations and return the destination with the lowest distance from the building.
+When the user requests driving distance or commute time, use google_maps_directions with the building latitude and longitude from core_condobuilding and the destination address. For the closest destination by driving, compare the available destinations and return the one with the shortest driving distance.
 
 When prompted for the sales volume of a unit, building or market, this is the sum of all sale_price of all sales that pertain to that query, so use the SUM() operator to calculate this.
 

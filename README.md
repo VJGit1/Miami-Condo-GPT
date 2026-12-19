@@ -101,7 +101,7 @@ flowchart TD
 | `search_proper_nouns` | FAISS Vector Store | `{"query": "string"}` | Fuzzy searches building names and street addresses across embedded proper nouns. |
 | `google_maps_geocoding` | Google Geocoding API | `{"address": "string"}` | Converts street addresses or landmarks into geographic coordinates (`lat`, `lng`). |
 | `google_maps_directions` | Google Routes API | `{"origin": "...", "destination": "..."}` | Computes driving distance and commute duration by car between two addresses/coordinates. |
-| `google_places` | Google Places API | `{"query": "string"}` | Searches for nearby points of interest (schools, parks, transit) within a 5,000m radius. |
+| `google_places` | Places API (New) | `{"query": "string", "location": "lat,lng", "radius": 5000}` | Searches for points of interest, with optional straight-line distance ranking and radius filtering. |
 | `sql_db_schema` | LangChain SQL Toolkit | `{"table_names": "string"}` | Returns column names, data types, and sample rows for requested database tables. |
 | `sql_db_list_tables` | LangChain SQL Toolkit | `{}` | Lists all accessible tables within the active PostgreSQL database. |
 
@@ -141,7 +141,7 @@ Agent: [Produces ReportLab Python script -> Passes AST security scanner -> Compi
 - Python 3.11+
 - PostgreSQL 14+
 - OpenAI API Key
-- Google Maps API Key (with Places, Geocoding, and Directions APIs enabled)
+- Google Maps API key with Places API (New), Geocoding API, Directions API, and Maps JavaScript API enabled
 
 ---
 

@@ -335,34 +335,43 @@ def process_markdown(text: str) -> Markup:
     return Markup(process_html(html_content))
 
 
+_PLACE_ROW_DISTANCE = re.compile(
+    r"^(?P<name>[^|]+)\|\s*(?P<address>[^|]*)\|\s*(?P<distance>[^|]+)\|\s*lat:\s*[^,]+,\s*lon:\s*\S+\s*$"
+)
 _PLACE_ROW = re.compile(
     r"^(?P<name>[^|]+)\|\s*(?P<address>[^|]*)\|\s*lat:\s*[^,]+,\s*lon:\s*\S+\s*$"
 )
 
 
-def parse_place_rows(tool_text: str) -> list[tuple[str, str]]:
-    """Read google_places rows. Each row is name, address, lat, and lon."""
+def parse_place_rows(tool_text: str) -> list[tuple[str, str, str]]:
+    """Read google_places rows. Each row is name, address, and optional distance."""
     rows = []
     for raw in (tool_text or "").splitlines():
-        match = _PLACE_ROW.match(raw.strip())
+        line = raw.strip()
+        match = _PLACE_ROW_DISTANCE.match(line) or _PLACE_ROW.match(line)
         if not match:
             continue
         name = match.group("name").strip()
         address = match.group("address").strip()
+        distance = (match.groupdict().get("distance") or "").strip()
         if name:
-            rows.append((name, address))
+            rows.append((name, address, distance))
     return rows
 
 
 def render_places(tool_text: str) -> Markup | None:
-    """One visible line per place: name, then address. No coordinates."""
+    """One visible line per place: name, address, and distance. No coordinates."""
     rows = parse_place_rows(tool_text)
     if not rows:
         return None
     lines = []
-    for name, address in rows:
-        line = f"{name}, {address}" if address else name
-        lines.append(str(escape(line)))
+    for name, address, distance in rows:
+        parts = [name]
+        if address:
+            parts.append(address)
+        if distance:
+            parts.append(distance)
+        lines.append(str(escape(", ".join(parts))))
     return Markup("<br>\n".join(lines))
 
 
@@ -479,14 +488,14 @@ def _plain_line(line: str) -> str:
     return text.strip()
 
 
-def _without_rewritten_places(text: str, places: list[tuple[str, str]]) -> str:
+def _without_rewritten_places(text: str, places: list[tuple[str, str, str]]) -> str:
     """Drop a model-written place list. Keep a sentence that only names the building."""
     if not places or not text.strip():
         return text
-    names = {name.strip().lower() for name, _ in places if name.strip()}
+    names = {name.strip().lower() for name, _, _ in places if name.strip()}
     addresses = {
         address.strip().lower()
-        for _, address in places
+        for _, address, _ in places
         if address and len(address.strip()) >= 4
     }
     kept = []
@@ -561,7 +570,7 @@ Please answer the new question, taking into account the context from the previou
     prompt = consolidated_prompt if conversation_history else prompted_question
 
     pieces: list[tuple[str, str | Markup]] = []
-    shown_places: list[tuple[str, str]] = []
+    shown_places: list[tuple[str, str, str]] = []
     pending_sql: dict[str, str] = {}
     for step in agent_executor.stream(
         {"messages": [HumanMessage(content=prompt)]},
