@@ -3,7 +3,7 @@
 import os
 import re
 import unittest
-from main import GENERATED_DIR, detect_malicious_code, execute_generated_pdf, extract_and_remove_html
+from main import GENERATED_DIR, detect_malicious_code, execute_generated_pdf, extract_and_remove_html, process_markdown
 
 
 class TestCodeExecutionSandbox(unittest.TestCase):
@@ -42,7 +42,14 @@ c.save()
         html_block, stripped_text, code = extract_and_remove_html(text)
         self.assertIsNone(code)
         self.assertIsNotNone(html_block)
-        self.assertIn("<canvas id='myChart'></canvas>", str(html_block))
+        self.assertIn("<canvas></canvas>", str(html_block))
+
+    def test_model_html_preserves_table_and_removes_page_styles(self):
+        html = "<style>p { color: blue; }</style><table><tr><td>Sales</td></tr></table>"
+        fenced, _, _ = extract_and_remove_html(f"```html\n{html}\n```")
+        for rendered in (fenced, process_markdown(html)):
+            self.assertIn("<td>Sales</td>", rendered)
+            self.assertNotIn("<style>", rendered)
 
     def test_pdf_failure_does_not_claim_success(self):
         message = str(execute_generated_pdf("print('hello')"))

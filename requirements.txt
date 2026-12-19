@@ -52,6 +52,7 @@ marshmallow==3.21.3
 multidict==6.0.5
 mypy-extensions==1.0.0
 networkx==3.3
+nh3==0.3.2
 nibabel==5.2.1
 nipype==1.8.6
 numpy==1.26.4

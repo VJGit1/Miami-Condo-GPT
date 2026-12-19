@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import markdown
+import nh3
 from markupsafe import Markup, escape
 
 from googlemaps import Client as GoogleMaps
@@ -160,10 +161,22 @@ def _without_model_map(text: str) -> str:
     return cleaned.strip()
 
 
+_MODEL_HTML = nh3.Cleaner(
+    tags=nh3.ALLOWED_TAGS | {"canvas"},
+    attributes={
+        "a": {"href", "title"},
+        "code": {"class"},
+        "div": {"class"},
+        "td": {"colspan", "rowspan"},
+        "th": {"colspan", "rowspan"},
+    },
+    url_schemes={"http", "https", "mailto"},
+)
+
+
 def process_html(text: str) -> str:
-    """Clean duplicate google maps script tags."""
-    pattern = r"<script[^>]*\{gmaps_api_key\}[^>]*></script>"
-    return re.sub(pattern, "", text, flags=re.IGNORECASE)
+    """Sanitize model HTML before putting it into the page."""
+    return _MODEL_HTML.clean(text)
 
 
 def detect_malicious_code(code: str) -> bool:
@@ -317,7 +330,7 @@ def extract_and_remove_html(text: str) -> tuple[Markup | None, str, str | None]:
 def process_markdown(text: str) -> Markup:
     """Convert Markdown to safe HTML with syntax highlighting."""
     html_content = markdown.markdown(text, extensions=["extra", "codehilite"])
-    return Markup(html_content)
+    return Markup(process_html(html_content))
 
 
 _PLACE_ROW = re.compile(
