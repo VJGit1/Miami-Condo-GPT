@@ -1,4 +1,5 @@
 import ast
+import json
 import os
 import re
 from urllib.parse import quote_plus
@@ -9,6 +10,7 @@ load_dotenv()
 
 import markdown
 import nh3
+import sqlparse
 from markupsafe import Markup, escape
 
 from googlemaps import Client as GoogleMaps
@@ -364,6 +366,112 @@ def render_places(tool_text: str) -> Markup | None:
     return Markup("<br>\n".join(lines))
 
 
+def _select_headers(sql: str) -> list[str]:
+    match = re.search(r"\bSELECT\b\s+(.*?)\s+\bFROM\b", sql or "", flags=re.IGNORECASE | re.DOTALL)
+    if not match:
+        return []
+    clause = match.group(1).strip()
+    if clause == "*":
+        return []
+    parts: list[str] = []
+    depth = 0
+    current: list[str] = []
+    for ch in clause:
+        if ch == "(":
+            depth += 1
+        elif ch == ")" and depth:
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append("".join(current).strip())
+            current = []
+        else:
+            current.append(ch)
+    if current:
+        parts.append("".join(current).strip())
+    headers = []
+    for part in parts:
+        alias = re.search(r"\bAS\s+([A-Za-z_][\w]*)\s*$", part, flags=re.IGNORECASE)
+        if alias:
+            headers.append(alias.group(1))
+            continue
+        token = part.split()[-1].split(".")[-1].strip('"')
+        headers.append(token)
+    return headers
+
+
+def _is_ranked_sql(sql: str) -> bool:
+    statements = sqlparse.parse(sql)
+    if len(statements) != 1:
+        return False
+    tokens = [
+        token for token in statements[0].tokens
+        if not token.is_whitespace
+        and not isinstance(token, sqlparse.sql.Comment)
+        and token.ttype not in sqlparse.tokens.Comment
+    ]
+    has_order = any(
+        token.ttype == sqlparse.tokens.Keyword and " ".join(token.normalized.split()) == "ORDER BY"
+        for token in tokens
+    )
+    return has_order and any(
+        token.match(sqlparse.tokens.Keyword, "LIMIT") and count.ttype in sqlparse.tokens.Number.Integer
+        for token, count in zip(tokens, tokens[1:])
+    )
+
+
+def parse_sql_result(tool_text: str, sql: str = "") -> tuple[list[str], list[list[str]]] | None:
+    """Read a sql_db_query result as headers plus rows."""
+    text = (tool_text or "").strip()
+    if not text or text.startswith("Query blocked") or text.startswith("SQL execution error"):
+        return None
+    if text.startswith("{"):
+        try:
+            payload = json.loads(text)
+        except ValueError:
+            return None
+        headers = payload.get("columns")
+        rows = payload.get("rows")
+        if not isinstance(headers, list) or not headers or not isinstance(rows, list) or not rows:
+            return None
+        if not all(isinstance(row, list) and len(row) == len(headers) for row in rows):
+            return None
+        records = [["" if value is None else str(value) for value in row] for row in rows]
+        return [str(header) for header in headers], records
+    if text.startswith("["):
+        try:
+            parsed = ast.literal_eval(text)
+        except (SyntaxError, ValueError):
+            return None
+        if not isinstance(parsed, list) or not parsed or not all(isinstance(row, (list, tuple)) for row in parsed):
+            return None
+        records = [["" if value is None else str(value) for value in row] for row in parsed]
+        headers = _select_headers(sql)
+        width = len(records[0])
+        if len(headers) != width:
+            headers = [f"column_{index + 1}" for index in range(width)]
+        return headers, records
+    lines = text.splitlines()
+    if len(lines) < 2 or " | " not in lines[0]:
+        return None
+    headers = [cell.strip() for cell in lines[0].split(" | ")]
+    records = [[cell.strip() for cell in line.split(" | ")] for line in lines[1:] if line.strip()]
+    return (headers, records) if records and all(len(row) == len(headers) for row in records) else None
+
+
+def render_sql_rows(tool_text: str, sql: str = "") -> Markup | None:
+    """Render query rows with their column names."""
+    parsed = parse_sql_result(tool_text, sql)
+    if not parsed:
+        return None
+    headers, records = parsed
+    head = "".join(f"<th>{escape(header)}</th>" for header in headers)
+    body = []
+    for record in records:
+        cells = "".join(f"<td>{escape(value)}</td>" for value in record)
+        body.append(f"<tr>{cells}</tr>")
+    return Markup(f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>")
+
+
 def _plain_line(line: str) -> str:
     text = line.strip()
     text = re.sub(r"^[\-\*\d\.\)\s]+", "", text)
@@ -454,6 +562,7 @@ Please answer the new question, taking into account the context from the previou
 
     pieces: list[tuple[str, str | Markup]] = []
     shown_places: list[tuple[str, str]] = []
+    pending_sql: dict[str, str] = {}
     for step in agent_executor.stream(
         {"messages": [HumanMessage(content=prompt)]},
         stream_mode="updates",
@@ -466,6 +575,9 @@ Please answer the new question, taking into account the context from the previou
                         print(f"[TOOL] {name}")
                     args = _tool_call_args(call)
                     if sql := args.get("query"):
+                        call_id = call.get("id") if isinstance(call, dict) else getattr(call, "id", None)
+                        if name == "sql_db_query" and call_id:
+                            pending_sql[call_id] = str(sql)
                         log_sql_query(sql)
 
             text = _message_text(msg)
@@ -492,6 +604,12 @@ Please answer the new question, taking into account the context from the previou
                 if rendered is not None:
                     pieces.append(("html", rendered))
                     shown_places.extend(rows)
+            elif name == "sql_db_query" and tool_html.strip():
+                call_id = msg.get("tool_call_id") if isinstance(msg, dict) else getattr(msg, "tool_call_id", None)
+                sql = pending_sql.pop(call_id, "")
+                rendered = render_sql_rows(tool_html, sql) if _is_ranked_sql(sql) else None
+                if rendered is not None:
+                    pieces.append(("html", rendered))
             elif name in {"show_map", "show_chart"} and tool_html.strip():
                 pieces.append(("html", Markup(tool_html.strip())))
 

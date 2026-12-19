@@ -1,5 +1,6 @@
 """Unit tests for tool definitions, schemas, and SafeSQLQueryTool."""
 
+import json
 import os
 import unittest
 from unittest.mock import patch
@@ -138,6 +139,44 @@ class TestTools(unittest.TestCase):
         self.assertNotIn("Address:", html)
         self.assertNotIn("lat:", html)
         self.assertNotIn("lon:", html)
+
+    def test_render_top_n_sql_rows_with_headers(self):
+        from main import render_sql_rows
+
+        sql = "SELECT label, amount FROM sample_sales ORDER BY amount DESC LIMIT 2"
+        tool_text = "[('First', 30), ('Second', 10)]"
+        html = str(render_sql_rows(tool_text, sql))
+        self.assertIn("<th>label</th>", html)
+        self.assertIn("<th>amount</th>", html)
+        self.assertIn("<td>First</td>", html)
+        self.assertIn("<td>Second</td>", html)
+        self.assertEqual(html.count("<tr>"), 3)
+
+    def test_ranked_sql_uses_its_own_result_and_preserves_summary(self):
+        from langchain_core.messages import AIMessage, ToolMessage
+        from main import process_question
+
+        ranked_sql = "SELECT label FROM sample_sales ORDER\nBY amount DESC LIMIT /* top row */ 1"
+        plain_sql = "SELECT label FROM other_sales"
+        steps = [
+            {"agent": {"messages": [AIMessage(content="", tool_calls=[
+                {"name": "sql_db_query", "args": {"query": ranked_sql}, "id": "ranked"},
+                {"name": "sql_db_query", "args": {"query": plain_sql}, "id": "plain"},
+            ])]}},
+            {"tools": {"messages": [
+                ToolMessage(content=json.dumps({"columns": ["label"], "rows": [["Ocean | Tower"]]}),
+                            name="sql_db_query", tool_call_id="ranked"),
+                ToolMessage(content=json.dumps({"columns": ["label"], "rows": [["Other Tower"]]}),
+                            name="sql_db_query", tool_call_id="plain"),
+            ]}},
+            {"agent": {"messages": [AIMessage(content="Ocean | Tower had the highest sales.")]}},
+        ]
+        with patch("main.agent_executor") as agent:
+            agent.stream.return_value = iter(steps)
+            table, summary = process_question("Find the top building", [])
+        self.assertIn("<td>Ocean | Tower</td>", table)
+        self.assertNotIn("Other Tower", table)
+        self.assertIn("Ocean | Tower had the highest sales.", summary)
 
     def test_show_chart_returns_canvas_without_script(self):
         html = ShowChartTool()._run(labels=["A", "B"], values=[1, 2])

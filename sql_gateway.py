@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -237,7 +238,11 @@ def _run_with_timeout(db: Any, sql: str, timeout_ms: int) -> str:
                 result_proxy = conn.execute(text(sql))
                 if result_proxy.returns_rows:
                     rows = result_proxy.fetchall()
-                    output = str([tuple(r) for r in rows])
+                    headers = [str(key) for key in result_proxy.keys()]
+                    output = json.dumps(
+                        {"columns": headers, "rows": [list(row) for row in rows]},
+                        default=str,
+                    )
                 else:
                     output = ""
                 trans.commit()
