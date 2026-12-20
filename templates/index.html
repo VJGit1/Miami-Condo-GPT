@@ -3,171 +3,178 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
-    <title>CondoGPT</title>
-
-    <style>
-      body {
-        font-family: "Helvetica Neue", Arial, sans-serif;
-        background-color: #343541;
-        color: #d1d5db;
-        margin: 0;
-        padding: 0;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        height: 100vh;
-      }
-      .container {
-        width: 100%;
-        max-width: 800px;
-        display: flex;
-        flex-direction: column;
-        flex-grow: 1;
-        padding: 20px;
-      }
-      h1 {
-        color: #fff;
-        margin-bottom: 20px;
-        text-align: center;
-      }
-      form {
-        display: flex;
-        margin-bottom: 20px;
-      }
-      input[type="text"] {
-        flex-grow: 1;
-        padding: 15px;
-        border: 1px solid #555;
-        background-color: #40414f;
-        color: #d1d5db;
-        border-radius: 5px;
-        font-size: 16px;
-        margin-right: 10px;
-      }
-      input[type="submit"] {
-        padding: 15px 20px;
-        background-color: #10a37f;
-        color: white;
-        border: none;
-        border-radius: 5px;
-        cursor: pointer;
-        font-size: 16px;
-      }
-      input[type="submit"]:hover {
-        background-color: #0e8d6d;
-      }
-      .result,
-      .conversation-history {
-        background-color: #40414f;
-        padding: 20px;
-        border-radius: 10px;
-        margin-bottom: 20px;
-        color: #d1d5db;
-      }
-      .result h2,
-      .conversation-history h2 {
-        margin-top: 0;
-        color: #fff;
-      }
-      .conversation-entry {
-        margin-bottom: 10px;
-      }
-      .conversation-entry p {
-        margin: 5px 0;
-      }
-      .conversation-entry .question {
-        color: #10a37f;
-        font-weight: bold;
-      }
-      .markdown-content {
-        padding: 10px;
-        background-color: #2b2c34;
-        border-radius: 5px;
-      }
-      pre {
-        background-color: #2b2c34;
-        padding: 15px;
-        overflow-x: auto;
-        border-radius: 5px;
-        color: #d1d5db;
-      }
-      .result-block {
-        margin-bottom: 16px;
-      }
-      #map {
-        height: 400px;
-        width: 100%;
-      }
-      #salesChart {
-        width: 100%;
-        max-height: 360px;
-      }
-      .voice-controls {
-        display: flex;
-        gap: 10px;
-        align-items: center;
-        margin-bottom: 20px;
-      }
-      .voice-controls button {
-        padding: 15px 20px;
-        background-color: #10a37f;
-        color: white;
-        border: none;
-        border-radius: 5px;
-        cursor: pointer;
-        font-size: 16px;
-      }
-      .voice-controls button:disabled {
-        background-color: #555;
-        cursor: default;
-      }
-      #voice-status {
-        color: #fff;
-      }
-    </style>
+    <meta name="description" content="Explore Miami condo sales with CondoGPT." />
+    <link rel="icon" href="{{ url_for('static', filename='images/logo.webp') }}" type="image/webp" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;display=swap" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='condo.css') }}" />
+    <title>CondoGPT | Miami condo sales</title>
   </head>
   <body>
-    <div class="container">
-      <img
-        src="{{ url_for('static', filename='images/logo.webp') }}"
-        style="margin: 0 auto; border-radius: 50%; shadow: 0 0 10px #000"
-        alt="CondoGPT Logo"
-        width="200"
-        height="200"
-      />
-      <h1>CondoGPT</h1>
-      <form id="question-form" method="POST">
-        <input
-          id="question-input"
-          type="text"
-          name="question"
-          placeholder="Enter your question here"
-          required
-        />
-        <input type="submit" value="Submit" />
-      </form>
-      {% if preview_mode %}
-      <p>This preview supports text, tables, and charts.</p>
-      {% else %}
-      <div class="voice-controls">
-        <button type="button" id="voice-talk">Talk</button>
-        <button type="button" id="voice-stop" disabled>Stop</button>
-        <span id="voice-status" aria-live="polite"></span>
-      </div>
-      {% endif %}
-      {% if error %}
-      <p role="alert">{{ error }}</p>
-      {% endif %}
-      {% if result %}
-      <div class="result">
-        <h2>Result:</h2>
-        {% for res in result %}
-        <div class="result-block">{{ res }}</div>
-        {% endfor %}
-      </div>
-      {% endif %}
+    <a class="skip-link" href="#workspace">Skip to question</a>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <img src="{{ url_for('static', filename='images/logo.webp') }}" alt="" width="40" height="40" />
+          CondoGPT
+        </div>
+        {% if not conversation_history and not result %}<span class="topbar-note">Condo sales workspace</span>{% endif %}
+        {% if conversation_history or result %}
+        <form method="POST">
+          <input type="hidden" name="sign_out" value="true" />
+          <button type="submit" class="reset">Clear memory</button>
+        </form>
+        {% endif %}
+      </header>
+      <main id="workspace">
+        <section class="intro" aria-labelledby="page-heading">
+          <div class="intro-copy">
+            <p class="kicker"><span aria-hidden="true"></span> Miami market research</p>
+            <h1 id="page-heading">Miami condo sales,<br />in focus.</h1>
+            <p>Ask about a building, compare sale prices, or chart activity over time.</p>
+            <a class="hero-link" href="#question-input">Start with a question <span aria-hidden="true">↓</span></a>
+          </div>
+          <figure class="market-photo">
+            <img src="{{ url_for('static', filename='images/sunny-isles.webp') }}"
+              width="1120" height="640" alt="Condo towers on the Sunny Isles Beach waterfront"
+              fetchpriority="high" />
+            <figcaption>
+              <span><strong>Sunny Isles Beach</strong><small>Miami–Dade County, Florida</small></span>
+              <a href="https://commons.wikimedia.org/wiki/File:Sunny_Isles_Beach_skyline_from_the_south_cropped.jpg">RustyClark (cropped)</a>
+              <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>
+            </figcaption>
+          </figure>
+        </section>
+        <section class="coverage" aria-labelledby="coverage-heading">
+          <div class="coverage-main">
+            <div class="coverage-copy">
+              <h2 id="coverage-heading">What’s in the database</h2>
+              <p>Historical Miami condo transactions linked to the units, buildings, and markets where they took place.</p>
+            </div>
+            {% if coverage %}
+            <dl class="coverage-stats">
+              <div><dt>Recorded sales</dt><dd>{{ "{:,}".format(coverage.sales) }}</dd></div>
+              <div><dt>Buildings</dt><dd>{{ "{:,}".format(coverage.buildings) }}</dd></div>
+              <div><dt>Units</dt><dd>{{ "{:,}".format(coverage.units) }}</dd></div>
+              <div><dt>Years with recorded sales</dt><dd>{% if coverage.first_year %}{{ coverage.first_year }}–{{ coverage.last_year }}{% else %}None yet{% endif %}</dd></div>
+            </dl>
+            {% else %}
+            <p class="coverage-unavailable">Coverage totals are temporarily unavailable.</p>
+            {% endif %}
+          </div>
+          <details class="coverage-fields">
+            <summary>Explore the four record types</summary>
+            <dl>
+              <div><dt>Sales</dt><dd>Closing dates and transaction prices</dd></div>
+              <div><dt>Units</dt><dd>Bedrooms, full bathrooms, and square footage</dd></div>
+              <div><dt>Buildings</dt><dd>Names, addresses, and years built</dd></div>
+              <div><dt>Markets</dt><dd>Market names linked to buildings</dd></div>
+            </dl>
+            <p>Sales link to units, units belong to buildings, and buildings are grouped into markets.</p>
+          </details>
+        </section>
+        <div class="workspace">
+          <div class="work-area">
+            <section class="composer" aria-label="Ask CondoGPT">
+              <form id="question-form" method="POST">
+                <label for="question-input">What would you like to know?</label>
+                <div class="input-row">
+                  <textarea id="question-input" name="question" rows="2"
+                    placeholder="Which buildings had the most sales in 2023?"
+                    {% if preview_mode %}maxlength="1000"{% endif %}
+                    required>{{ submitted_question if error else '' }}</textarea>
+                  <div class="compose-actions">
+                    <span class="hint keyboard-hint">Ctrl or ⌘ + Enter to ask</span>
+                    <button type="submit" class="ask"><span class="ask-label">Run analysis</span> <span aria-hidden="true">→</span></button>
+                  </div>
+                </div>
+              </form>
+              {% if preview_mode %}
+              <p class="hint">Ask for a written answer, a table, or a chart.</p>
+              {% else %}
+              <div class="voice-controls">
+                <button type="button" id="voice-talk">Talk</button>
+                <button type="button" id="voice-stop" disabled>Stop</button>
+                <span id="voice-status" aria-live="polite"></span>
+              </div>
+              {% endif %}
+            </section>
+            <div class="waiting" id="query-status" role="status" hidden>
+              <p>Looking up condo sales…</p>
+              <span class="waiting-shape" aria-hidden="true"></span>
+              <span class="waiting-shape" aria-hidden="true"></span>
+            </div>
+            {% if error %}
+            <p class="error" role="alert">{{ error }}</p>
+            {% endif %}
+            {% if result %}
+            <section class="result" aria-labelledby="answer-heading">
+              <div class="answer-heading">
+                <h2 id="answer-heading" tabindex="-1">Analysis</h2>
+                <button type="button" class="copy-answer" hidden>Copy answer</button>
+              </div>
+              <p id="copy-status" class="hint" role="status" hidden></p>
+              <p class="answer-question">{{ submitted_question }}</p>
+              {% for res in result %}
+              <div class="result-block">{{ res }}</div>
+              {% endfor %}
+              <section class="query-evidence" aria-label="Data behind this answer">
+                <h3>Data behind this answer</h3>
+                {% for query in evidence %}
+                <details{% if evidence|length == 1 %} open{% endif %}>
+                  <summary>
+                    <span>Query {{ loop.index }} <span class="evidence-divider" aria-hidden="true">·</span>
+                    {% if query.row_count is none %}No result available
+                    {% elif query.row_count == 1 %}1 row returned
+                    {% else %}{{ "{:,}".format(query.row_count) }} rows returned{% endif %}</span>
+                  </summary>
+                  {% if query.filters %}
+                  <ul>{% for filter in query.filters %}<li>{{ filter }}</li>{% endfor %}</ul>
+                  {% else %}
+                  <p>No WHERE filters. See SQL for joins and other conditions.</p>
+                  {% endif %}
+                  <details class="evidence-sql">
+                    <summary>View SQL</summary>
+                    <pre><code>{{ query.sql }}</code></pre>
+                  </details>
+                </details>
+                {% else %}
+                <p>No database query was run for this response.</p>
+                {% endfor %}
+              </section>
+            </section>
+            {% endif %}
+          </div>
+          <aside class="research-rail">
+          <section class="suggestions" aria-labelledby="examples-heading" hidden>
+            <h2 id="examples-heading">Research starters</h2>
+            <ul>
+              <li><button class="example" type="button" data-question="Which buildings on Collins Avenue had the most sales in 2023?"><span class="example-copy"><small>Buildings</small><strong>Top sellers on Collins Avenue</strong></span><span class="example-arrow" aria-hidden="true">↗</span></button></li>
+              <li><button class="example" type="button" data-question="What was the median condo sale price in 2023?"><span class="example-copy"><small>Prices</small><strong>What was the median sale price?</strong></span><span class="example-arrow" aria-hidden="true">↗</span></button></li>
+              <li><button class="example" type="button" data-question="Chart annual condo sales from 2020 to 2023."><span class="example-copy"><small>Trends</small><strong>How did sales change by year?</strong></span><span class="example-arrow" aria-hidden="true">↗</span></button></li>
+            </ul>
+          </section>
+          {% if conversation_history %}
+          <section class="conversation-history" aria-labelledby="history-heading">
+            <h2 id="history-heading">Earlier questions</h2>
+            <ol class="history-items">
+              {% for entry in conversation_history|reverse %}
+              <li class="conversation-entry">
+                <details>
+                  <summary>{{ entry.question }}</summary>
+                  <p class="markdown-content">{{ entry.answer or 'No answer returned.' }}</p>
+                </details>
+              </li>
+              {% endfor %}
+            </ol>
+          </section>
+          {% endif %}
+          </aside>
+        </div>
+      </main>
+    </div>
+    <script src="{{ url_for('static', filename='condo.js') }}"></script>
+    {% if result %}
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1"></script>
       <script>
         (function () {
           var canvas = document.getElementById("salesChart");
@@ -185,12 +192,19 @@
             type: "bar",
             data: {
               labels: labels,
-              datasets: [{ label: "Value", data: values }],
+              datasets: [{ label: "Value", data: values, backgroundColor: "#185d46", borderRadius: 4 }],
             },
-            options: { scales: { y: { beginAtZero: true } } },
+            options: {
+              plugins: { legend: { display: false } },
+              scales: {
+                x: { ticks: { color: "#536259" }, grid: { display: false } },
+                y: { beginAtZero: true, ticks: { color: "#536259" }, grid: { color: "#d7d9ce" } },
+              },
+            },
           });
         })();
       </script>
+    {% endif %}
       {% if include_map %}
       <script src="https://maps.googleapis.com/maps/api/js?key={{ gmaps_api_key }}"></script>
       <script>
@@ -229,24 +243,6 @@
         initMap();
       </script>
       {% endif %}
-      {% if conversation_history %}
-      <div class="conversation-history">
-        <h2>Conversation History:</h2>
-        {% for entry in conversation_history %}
-        <div class="conversation-entry">
-          <p class="question">Q: {{ entry.question }}</p>
-          <div class="markdown-content">
-            <p>A: {{ entry.answer }}</p>
-          </div>
-        </div>
-        {% endfor %}
-      </div>
-      {% endif %}
-      <form method="POST">
-        <input type="hidden" name="sign_out" value="true" />
-        <input type="submit" value="Clear Memory" />
-      </form>
-    </div>
     {% if not preview_mode %}
     <script>
       (function () {
