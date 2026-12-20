@@ -17,6 +17,7 @@
           <img src="{{ url_for('static', filename='images/logo.webp') }}" alt="" width="40" height="40" />
           CondoGPT
         </div>
+        {% if not conversation_history and not result %}<span class="topbar-note">Condo sales workspace</span>{% endif %}
         {% if conversation_history or result %}
         <form method="POST">
           <input type="hidden" name="sign_out" value="true" />
@@ -26,9 +27,22 @@
       </header>
       <main id="workspace">
         <section class="intro" aria-labelledby="page-heading">
-          <p class="kicker">Miami real estate</p>
-          <h1 id="page-heading">Explore Miami condo sales</h1>
-          <p>Compare buildings, look up sale prices, and see how activity changed over time.</p>
+          <div class="intro-copy">
+            <p class="kicker"><span aria-hidden="true"></span> Miami market research</p>
+            <h1 id="page-heading">Miami condo sales,<br />in focus.</h1>
+            <p>Ask about a building, compare sale prices, or chart activity over time.</p>
+            <a class="hero-link" href="#question-input">Start with a question <span aria-hidden="true">↓</span></a>
+          </div>
+          <figure class="market-photo">
+            <img src="{{ url_for('static', filename='images/sunny-isles.webp') }}"
+              width="1120" height="640" alt="Condo towers on the Sunny Isles Beach waterfront"
+              fetchpriority="high" />
+            <figcaption>
+              <span><strong>Sunny Isles Beach</strong><small>Miami–Dade County, Florida</small></span>
+              <a href="https://commons.wikimedia.org/wiki/File:Sunny_Isles_Beach_skyline_from_the_south_cropped.jpg">RustyClark (cropped)</a>
+              <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>
+            </figcaption>
+          </figure>
         </section>
         <div class="workspace">
           <div class="work-area">
@@ -36,11 +50,14 @@
               <form id="question-form" method="POST">
                 <label for="question-input">What would you like to know?</label>
                 <div class="input-row">
-                  <input id="question-input" type="text" name="question"
-                    placeholder="e.g. Which two buildings had the most sales in 2023?"
+                  <textarea id="question-input" name="question" rows="2"
+                    placeholder="Which buildings had the most sales in 2023?"
                     {% if preview_mode %}maxlength="1000"{% endif %}
-                    value="{{ submitted_question if error else '' }}" required />
-                  <button type="submit" class="ask">Ask CondoGPT</button>
+                    required>{{ submitted_question if error else '' }}</textarea>
+                  <div class="compose-actions">
+                    <span class="hint keyboard-hint">Ctrl or ⌘ + Enter to ask</span>
+                    <button type="submit" class="ask"><span class="ask-label">Run analysis</span> <span aria-hidden="true">→</span></button>
+                  </div>
                 </div>
               </form>
               {% if preview_mode %}
@@ -63,7 +80,11 @@
             {% endif %}
             {% if result %}
             <section class="result" aria-labelledby="answer-heading">
-              <h2 id="answer-heading">Answer</h2>
+              <div class="answer-heading">
+                <h2 id="answer-heading" tabindex="-1">Analysis</h2>
+                <button type="button" class="copy-answer" hidden>Copy answer</button>
+              </div>
+              <p id="copy-status" class="hint" role="status" hidden></p>
               <p class="answer-question">{{ submitted_question }}</p>
               {% for res in result %}
               <div class="result-block">{{ res }}</div>
@@ -71,27 +92,31 @@
             </section>
             {% endif %}
           </div>
-          <aside class="suggestions" aria-labelledby="examples-heading" hidden>
-            <h2 id="examples-heading">Try a question</h2>
+          <aside class="research-rail">
+          <section class="suggestions" aria-labelledby="examples-heading" hidden>
+            <h2 id="examples-heading">Research starters</h2>
             <ul>
-              <li><button class="example" type="button">Which two buildings had the most sales in 2023?<span aria-hidden="true">↗</span></button></li>
-              <li><button class="example" type="button">What was the median sale price in 2023?<span aria-hidden="true">↗</span></button></li>
-              <li><button class="example" type="button">Chart annual condo sales from 2020 to 2023.<span aria-hidden="true">↗</span></button></li>
+              <li><button class="example" type="button" data-question="Which five buildings had the most condo sales in 2023?"><span class="example-copy"><small>Buildings</small><strong>Which buildings sold the most?</strong></span><span class="example-arrow" aria-hidden="true">↗</span></button></li>
+              <li><button class="example" type="button" data-question="What was the median condo sale price in 2023?"><span class="example-copy"><small>Prices</small><strong>What was the median sale price?</strong></span><span class="example-arrow" aria-hidden="true">↗</span></button></li>
+              <li><button class="example" type="button" data-question="Chart annual condo sales from 2020 to 2023."><span class="example-copy"><small>Trends</small><strong>How did sales change by year?</strong></span><span class="example-arrow" aria-hidden="true">↗</span></button></li>
             </ul>
-          </aside>
+          </section>
           {% if conversation_history %}
           <section class="conversation-history" aria-labelledby="history-heading">
             <h2 id="history-heading">Earlier questions</h2>
             <ol class="history-items">
               {% for entry in conversation_history|reverse %}
               <li class="conversation-entry">
-                <p class="question">{{ entry.question }}</p>
-                <p class="markdown-content">{{ entry.answer or 'No answer returned.' }}</p>
+                <details>
+                  <summary>{{ entry.question }}</summary>
+                  <p class="markdown-content">{{ entry.answer or 'No answer returned.' }}</p>
+                </details>
               </li>
               {% endfor %}
             </ol>
           </section>
           {% endif %}
+          </aside>
         </div>
       </main>
     </div>
@@ -115,13 +140,13 @@
             type: "bar",
             data: {
               labels: labels,
-              datasets: [{ label: "Value", data: values, backgroundColor: "#a7dfc8", borderRadius: 4 }],
+              datasets: [{ label: "Value", data: values, backgroundColor: "#185d46", borderRadius: 4 }],
             },
             options: {
               plugins: { legend: { display: false } },
               scales: {
-                x: { ticks: { color: "#bab9ad" }, grid: { display: false } },
-                y: { beginAtZero: true, ticks: { color: "#bab9ad" }, grid: { color: "#44443e" } },
+                x: { ticks: { color: "#536259" }, grid: { display: false } },
+                y: { beginAtZero: true, ticks: { color: "#536259" }, grid: { color: "#d7d9ce" } },
               },
             },
           });
