@@ -139,6 +139,7 @@ def health():
 @app.route("/", methods=["GET", "POST"])
 def index():
     result, error, status = None, None, 200
+    submitted_question = ""
     prior_history = []
     if app.secret_key:
         if "user_id" not in session:
@@ -146,6 +147,7 @@ def index():
         prior_history = list(get_conversation_history())
     if request.method == "POST":
         question = request.form.get("question", "").strip()
+        submitted_question = question
         if not app.secret_key:
             error, status = "The assistant is unavailable. Set FLASK_SECRET to enable sessions.", 503
         elif request.form.get("sign_out"):
@@ -172,6 +174,7 @@ def index():
         gmaps_api_key=browser_key,
         result=result,
         error=error,
+        submitted_question=submitted_question,
         conversation_history=prior_history,
         include_map=bool(browser_key) and result_includes_map(result),
         preview_mode=PREVIEW_MODE,

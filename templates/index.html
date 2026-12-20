@@ -3,171 +3,101 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
-    <title>CondoGPT</title>
-
-    <style>
-      body {
-        font-family: "Helvetica Neue", Arial, sans-serif;
-        background-color: #343541;
-        color: #d1d5db;
-        margin: 0;
-        padding: 0;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        height: 100vh;
-      }
-      .container {
-        width: 100%;
-        max-width: 800px;
-        display: flex;
-        flex-direction: column;
-        flex-grow: 1;
-        padding: 20px;
-      }
-      h1 {
-        color: #fff;
-        margin-bottom: 20px;
-        text-align: center;
-      }
-      form {
-        display: flex;
-        margin-bottom: 20px;
-      }
-      input[type="text"] {
-        flex-grow: 1;
-        padding: 15px;
-        border: 1px solid #555;
-        background-color: #40414f;
-        color: #d1d5db;
-        border-radius: 5px;
-        font-size: 16px;
-        margin-right: 10px;
-      }
-      input[type="submit"] {
-        padding: 15px 20px;
-        background-color: #10a37f;
-        color: white;
-        border: none;
-        border-radius: 5px;
-        cursor: pointer;
-        font-size: 16px;
-      }
-      input[type="submit"]:hover {
-        background-color: #0e8d6d;
-      }
-      .result,
-      .conversation-history {
-        background-color: #40414f;
-        padding: 20px;
-        border-radius: 10px;
-        margin-bottom: 20px;
-        color: #d1d5db;
-      }
-      .result h2,
-      .conversation-history h2 {
-        margin-top: 0;
-        color: #fff;
-      }
-      .conversation-entry {
-        margin-bottom: 10px;
-      }
-      .conversation-entry p {
-        margin: 5px 0;
-      }
-      .conversation-entry .question {
-        color: #10a37f;
-        font-weight: bold;
-      }
-      .markdown-content {
-        padding: 10px;
-        background-color: #2b2c34;
-        border-radius: 5px;
-      }
-      pre {
-        background-color: #2b2c34;
-        padding: 15px;
-        overflow-x: auto;
-        border-radius: 5px;
-        color: #d1d5db;
-      }
-      .result-block {
-        margin-bottom: 16px;
-      }
-      #map {
-        height: 400px;
-        width: 100%;
-      }
-      #salesChart {
-        width: 100%;
-        max-height: 360px;
-      }
-      .voice-controls {
-        display: flex;
-        gap: 10px;
-        align-items: center;
-        margin-bottom: 20px;
-      }
-      .voice-controls button {
-        padding: 15px 20px;
-        background-color: #10a37f;
-        color: white;
-        border: none;
-        border-radius: 5px;
-        cursor: pointer;
-        font-size: 16px;
-      }
-      .voice-controls button:disabled {
-        background-color: #555;
-        cursor: default;
-      }
-      #voice-status {
-        color: #fff;
-      }
-    </style>
+    <meta name="description" content="Explore Miami condo sales with CondoGPT." />
+    <link rel="icon" href="{{ url_for('static', filename='images/logo.webp') }}" type="image/webp" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;display=swap" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='condo.css') }}" />
+    <title>CondoGPT | Miami condo sales</title>
   </head>
   <body>
-    <div class="container">
-      <img
-        src="{{ url_for('static', filename='images/logo.webp') }}"
-        style="margin: 0 auto; border-radius: 50%; shadow: 0 0 10px #000"
-        alt="CondoGPT Logo"
-        width="200"
-        height="200"
-      />
-      <h1>CondoGPT</h1>
-      <form id="question-form" method="POST">
-        <input
-          id="question-input"
-          type="text"
-          name="question"
-          placeholder="Enter your question here"
-          required
-        />
-        <input type="submit" value="Submit" />
-      </form>
-      {% if preview_mode %}
-      <p>This preview supports text, tables, and charts.</p>
-      {% else %}
-      <div class="voice-controls">
-        <button type="button" id="voice-talk">Talk</button>
-        <button type="button" id="voice-stop" disabled>Stop</button>
-        <span id="voice-status" aria-live="polite"></span>
-      </div>
-      {% endif %}
-      {% if error %}
-      <p role="alert">{{ error }}</p>
-      {% endif %}
-      {% if result %}
-      <div class="result">
-        <h2>Result:</h2>
-        {% for res in result %}
-        <div class="result-block">{{ res }}</div>
-        {% endfor %}
-      </div>
-      {% endif %}
+    <a class="skip-link" href="#workspace">Skip to question</a>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <img src="{{ url_for('static', filename='images/logo.webp') }}" alt="" width="40" height="40" />
+          CondoGPT
+        </div>
+        {% if conversation_history or result %}
+        <form method="POST">
+          <input type="hidden" name="sign_out" value="true" />
+          <button type="submit" class="reset">Clear memory</button>
+        </form>
+        {% endif %}
+      </header>
+      <main id="workspace">
+        <section class="intro" aria-labelledby="page-heading">
+          <p class="kicker">Miami real estate</p>
+          <h1 id="page-heading">Explore Miami condo sales</h1>
+          <p>Compare buildings, look up sale prices, and see how activity changed over time.</p>
+        </section>
+        <div class="workspace">
+          <div class="work-area">
+            <section class="composer" aria-label="Ask CondoGPT">
+              <form id="question-form" method="POST">
+                <label for="question-input">What would you like to know?</label>
+                <div class="input-row">
+                  <input id="question-input" type="text" name="question"
+                    placeholder="e.g. Which two buildings had the most sales in 2023?"
+                    {% if preview_mode %}maxlength="1000"{% endif %}
+                    value="{{ submitted_question if error else '' }}" required />
+                  <button type="submit" class="ask">Ask CondoGPT</button>
+                </div>
+              </form>
+              {% if preview_mode %}
+              <p class="hint">Ask for a written answer, a table, or a chart.</p>
+              {% else %}
+              <div class="voice-controls">
+                <button type="button" id="voice-talk">Talk</button>
+                <button type="button" id="voice-stop" disabled>Stop</button>
+                <span id="voice-status" aria-live="polite"></span>
+              </div>
+              {% endif %}
+            </section>
+            <div class="waiting" id="query-status" role="status" hidden>
+              <p>Looking up condo sales…</p>
+              <span class="waiting-shape" aria-hidden="true"></span>
+              <span class="waiting-shape" aria-hidden="true"></span>
+            </div>
+            {% if error %}
+            <p class="error" role="alert">{{ error }}</p>
+            {% endif %}
+            {% if result %}
+            <section class="result" aria-labelledby="answer-heading">
+              <h2 id="answer-heading">Answer</h2>
+              <p class="answer-question">{{ submitted_question }}</p>
+              {% for res in result %}
+              <div class="result-block">{{ res }}</div>
+              {% endfor %}
+            </section>
+            {% endif %}
+          </div>
+          <aside class="suggestions" aria-labelledby="examples-heading" hidden>
+            <h2 id="examples-heading">Try a question</h2>
+            <ul>
+              <li><button class="example" type="button">Which two buildings had the most sales in 2023?<span aria-hidden="true">↗</span></button></li>
+              <li><button class="example" type="button">What was the median sale price in 2023?<span aria-hidden="true">↗</span></button></li>
+              <li><button class="example" type="button">Chart annual condo sales from 2020 to 2023.<span aria-hidden="true">↗</span></button></li>
+            </ul>
+          </aside>
+          {% if conversation_history %}
+          <section class="conversation-history" aria-labelledby="history-heading">
+            <h2 id="history-heading">Earlier questions</h2>
+            <ol class="history-items">
+              {% for entry in conversation_history|reverse %}
+              <li class="conversation-entry">
+                <p class="question">{{ entry.question }}</p>
+                <p class="markdown-content">{{ entry.answer or 'No answer returned.' }}</p>
+              </li>
+              {% endfor %}
+            </ol>
+          </section>
+          {% endif %}
+        </div>
+      </main>
+    </div>
+    <script src="{{ url_for('static', filename='condo.js') }}"></script>
+    {% if result %}
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1"></script>
       <script>
         (function () {
           var canvas = document.getElementById("salesChart");
@@ -185,12 +115,19 @@
             type: "bar",
             data: {
               labels: labels,
-              datasets: [{ label: "Value", data: values }],
+              datasets: [{ label: "Value", data: values, backgroundColor: "#a7dfc8", borderRadius: 4 }],
             },
-            options: { scales: { y: { beginAtZero: true } } },
+            options: {
+              plugins: { legend: { display: false } },
+              scales: {
+                x: { ticks: { color: "#bab9ad" }, grid: { display: false } },
+                y: { beginAtZero: true, ticks: { color: "#bab9ad" }, grid: { color: "#44443e" } },
+              },
+            },
           });
         })();
       </script>
+    {% endif %}
       {% if include_map %}
       <script src="https://maps.googleapis.com/maps/api/js?key={{ gmaps_api_key }}"></script>
       <script>
@@ -229,24 +166,6 @@
         initMap();
       </script>
       {% endif %}
-      {% if conversation_history %}
-      <div class="conversation-history">
-        <h2>Conversation History:</h2>
-        {% for entry in conversation_history %}
-        <div class="conversation-entry">
-          <p class="question">Q: {{ entry.question }}</p>
-          <div class="markdown-content">
-            <p>A: {{ entry.answer }}</p>
-          </div>
-        </div>
-        {% endfor %}
-      </div>
-      {% endif %}
-      <form method="POST">
-        <input type="hidden" name="sign_out" value="true" />
-        <input type="submit" value="Clear Memory" />
-      </form>
-    </div>
     {% if not preview_mode %}
     <script>
       (function () {
