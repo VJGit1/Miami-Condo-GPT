@@ -137,6 +137,8 @@ Agent: [Produces ReportLab Python script -> Passes AST security scanner -> Compi
 
 ## Quickstart
 
+To deploy the text, SQL, and charts demo yourself, follow the [protected Vercel preview walkthrough](deploy/VERCEL_PREVIEW.md).
+
 ### Prerequisites
 - Python 3.11+
 - PostgreSQL 14+
@@ -157,7 +159,7 @@ py -3.11 -m venv venv
 .\venv\Scripts\Activate.ps1
 
 # 3. Install dependencies
-pip install -r requirements.txt
+pip install -r requirements-local.txt
 
 # 4. Configure environment variables
 Copy-Item .env.example .env
@@ -176,7 +178,7 @@ python3.11 -m venv venv
 source venv/bin/activate
 
 # 3. Install dependencies
-pip install -r requirements.txt
+pip install -r requirements-local.txt
 
 # 4. Configure environment variables
 cp .env.example .env
@@ -219,8 +221,10 @@ Configure `.env` in the root directory:
 | Variable | Description | Example |
 | :--- | :--- | :--- |
 | `OPENAI_API_KEY` | OpenAI platform API key for GPT-4o-mini & embeddings | `sk-proj-...` |
-| `GPLACES_API_KEY` | Google Maps API key (Places, Geocoding, Directions) | `AIzaSy...` |
-| `FLASK_SECRET` | Secret key for Flask session cookie encryption | `your-secret-key-32-chars` |
+| `GPLACES_API_KEY` | Server-side Google key for Places (New), Geocoding, and Directions | `AIzaSy...` |
+| `GMAPS_BROWSER_API_KEY` | Separate browser key, restricted to your site and Maps JavaScript API | `AIzaSy...` |
+| `FLASK_SECRET` | Secret used to sign Flask session cookies | Generate a fresh random value |
+| `DATABASE_URL` | Hosted PostgreSQL connection URI, required on Vercel | Use a pooled URI for the demo read-only role |
 | `PG_USER` | PostgreSQL read-only database username | `readonly_user` |
 | `PG_PASSWORD` | PostgreSQL database password | `your_password` |
 | `PG_PORT` | PostgreSQL port | `5432` |
