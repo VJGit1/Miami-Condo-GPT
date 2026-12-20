@@ -30,6 +30,7 @@ from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from research import QueryEvidence, ResearchQueryError, query_evidence
 from tools import setup_tools
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,11 @@ PREVIEW_PROMPT = """You are a condo analytics assistant for the data in a protec
 Use sql_db_schema when you need column names, and sql_db_query to answer questions about the data.
 Sales link to units via condo_unit_id, units link to buildings via building_id, and buildings link
 to markets via market_id. Use approved buildings and exclude blacklisted units and sales.
+Street names are in core_condobuilding.address, not the building name. For Collins Avenue,
+match both Collins Avenue and Collins Ave case insensitively. Use closing_date to filter years.
+You already know these join columns. Query directly when possible and use schema lookup only
+for unknown columns. When rows answer the question, respond instead of issuing another query.
+Distinguish a successful result with zero rows from a blocked or failed query.
 For top or bottom N questions, use ORDER BY and LIMIT. The app displays ordered result rows.
 For a chart, query the data and call show_chart with matching labels and numeric values.
 Use the saved conversation to interpret follow-up requests. Describe data gaps and never invent figures.
@@ -591,7 +597,9 @@ def _message_text(msg) -> str:
     return ""
 
 
-def process_question(prompted_question: str, conversation_history: list) -> list:
+def process_question(
+    prompted_question: str, conversation_history: list, *, evidence: list[QueryEvidence] | None = None,
+) -> list:
     """Process user query via the LangGraph ReAct agent with dynamic code execution & guardrails."""
     executor = get_agent_executor()
     if executor is None:
@@ -639,6 +647,8 @@ Please answer the new question, taking into account the context from the previou
                         log_sql_query(sql)
 
             text = _message_text(msg)
+            if text == "Sorry, need more steps to process this request.":
+                raise ResearchQueryError("The analysis ran out of steps. Try a narrower question.")
             if not text.strip():
                 continue
             html_block, stripped_text, code = extract_and_remove_html(text)
@@ -665,6 +675,8 @@ Please answer the new question, taking into account the context from the previou
             elif name == "sql_db_query" and tool_html.strip():
                 call_id = msg.get("tool_call_id") if isinstance(msg, dict) else getattr(msg, "tool_call_id", None)
                 sql = pending_sql.pop(call_id, "")
+                if evidence is not None and sql:
+                    evidence.append(query_evidence(sql, tool_html))
                 rendered = render_sql_rows(tool_html, sql) if _is_ranked_sql(sql) else None
                 if rendered is not None:
                     pieces.append(("html", rendered))
