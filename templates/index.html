@@ -5,19 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Explore Miami condo sales with CondoGPT." />
     <link rel="icon" href="{{ url_for('static', filename='images/logo.webp') }}" type="image/webp" />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Instrument+Serif&amp;display=swap" />
     <link rel="stylesheet" href="{{ url_for('static', filename='condo.css') }}" />
     <title>CondoGPT | Miami condo sales</title>
   </head>
   <body>
-    <a class="skip-link" href="#workspace">Skip to question</a>
+    <a class="skip-link" href="#question-input">Skip to question</a>
     <div class="shell">
       <header class="topbar">
         <div class="brand">
           <img src="{{ url_for('static', filename='images/logo.webp') }}" alt="" width="40" height="40" />
           CondoGPT
         </div>
-        {% if not conversation_history and not result %}<span class="topbar-note">Condo sales workspace</span>{% endif %}
+        <nav class="topbar-nav" aria-label="Workspace">
+          <a href="#question-input">Research</a>
+          <a href="#market-overview">Market data</a>
+        </nav>
         {% if conversation_history or result %}
         <form method="POST">
           <input type="hidden" name="sign_out" value="true" />
@@ -26,96 +29,24 @@
         {% endif %}
       </header>
       <main id="workspace">
-        <section class="market-overview" id="market-overview" aria-labelledby="market-heading">
-          <div class="market-masthead">
-            <div class="market-intro">
-              <h1 id="market-heading">Miami condo sales</h1>
-              <p>Explore recorded transactions by year and market.</p>
-              <a class="hero-link" href="#question-input">Ask about the data <span aria-hidden="true">↓</span></a>
-            </div>
-          <figure class="market-photo">
+        <section class="edition" aria-labelledby="page-title">
+          <figure class="edition-image">
             <img src="{{ url_for('static', filename='images/sunny-isles.webp') }}"
-              width="1120" height="640" alt="Condo towers on the Sunny Isles Beach waterfront"
-              fetchpriority="high" />
+              width="1120" height="640" alt="Condo towers on the Sunny Isles Beach waterfront" fetchpriority="high" />
             <figcaption>
-              <span><strong>Sunny Isles Beach</strong><small>Miami–Dade County, Florida</small></span>
-              <a href="https://commons.wikimedia.org/wiki/File:Sunny_Isles_Beach_skyline_from_the_south_cropped.jpg">RustyClark (cropped)</a>
-              <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>
+              Sunny Isles Beach · <a href="https://commons.wikimedia.org/wiki/File:Sunny_Isles_Beach_skyline_from_the_south_cropped.jpg">RustyClark (cropped)</a> · <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>
             </figcaption>
           </figure>
-          </div>
-          <div class="market-heading">
-            <h2>Market overview</h2>
-            {% if coverage %}
-            <form method="get" action="{{ url_for('index', _anchor='market-overview') }}" class="market-filters">
-              <label for="market-year">Closing year
-                <select id="market-year" name="year">
-                  <option value="all"{% if filter_year is none %} selected{% endif %}>All years</option>
-                  {% for year in coverage.years %}
-                  <option value="{{ year }}"{% if year == filter_year %} selected{% endif %}>{{ year }}</option>
-                  {% endfor %}
-                </select>
-              </label>
-              <label for="market-area">Market
-                <select id="market-area" name="market">
-                  <option value="all"{% if not filter_market %} selected{% endif %}>All markets</option>
-                  {% for market in coverage.market_options %}
-                  <option value="{{ market.id }}"{% if filter_market and market.id == filter_market.id %} selected{% endif %}>{{ market.name }}</option>
-                  {% endfor %}
-                </select>
-              </label>
-              <button type="submit" class="ask">Update overview</button>
-            </form>
-            {% endif %}
-          </div>
-          {% if dashboard %}
-          <dl class="market-stats">
-            <div class="market-stat-featured">
-              <dt>Median sale price</dt>
-              <dd>{{ dashboard.median_label or 'Unavailable' }}</dd>
-              <small>{{ "{:,}".format(dashboard.priced_sales) }} {{ 'sale' if dashboard.priced_sales == 1 else 'sales' }} with prices</small>
-            </div>
-            <div>
-              <dt>Recorded sales</dt>
-              <dd>{{ "{:,}".format(dashboard.sales) }}</dd>
-            </div>
-            <div>
-              <dt>Buildings with sales</dt>
-              <dd>{{ "{:,}".format(dashboard.buildings) }}</dd>
-            </div>
-          </dl>
-          <div class="market-foot">
-            <p>{{ filter_market.name if filter_market else 'All markets' }} · {{ filter_year if filter_year is not none else 'All years' }}{% if not dashboard.sales %} · No qualifying sales{% endif %}</p>
-            {% if dashboard.priced_sales %}
-            <form method="post" action="{{ url_for('index', year=filter_year if filter_year is not none else 'all', market=filter_market.id if filter_market else 'all', _anchor='answer-heading') }}">
-              <button type="submit" name="market_price" value="1" class="overview-drilldown">View price breakdown <span aria-hidden="true">↗</span></button>
-            </form>
-            {% endif %}
-          </div>
-          {% else %}
-          <p class="market-unavailable">The market overview is temporarily unavailable.</p>
-          {% endif %}
+          <h1 id="page-title">Miami condo research</h1>
         </section>
-        <details class="coverage database-catalog">
-          <summary>About this database{% if coverage %}<span>{{ "{:,}".format(coverage.sales) }} recorded sales{% if coverage.first_year %} · {{ coverage.first_year }}–{{ coverage.last_year }}{% endif %}</span>{% endif %}</summary>
-          <div class="coverage-fields">
-            <dl>
-              <div><dt>Sales{% if coverage %} · {{ "{:,}".format(coverage.sales) }}{% endif %}</dt><dd>Closing dates and transaction prices</dd></div>
-              <div><dt>Units{% if coverage %} · {{ "{:,}".format(coverage.units) }}{% endif %}</dt><dd>Bedrooms, bathrooms, and square footage</dd></div>
-              <div><dt>Buildings{% if coverage %} · {{ "{:,}".format(coverage.buildings) }}{% endif %}</dt><dd>Names, addresses, and years built</dd></div>
-              <div><dt>Markets{% if coverage %} · {{ "{:,}".format(coverage.markets) }}{% endif %}</dt><dd>Market names linked to buildings</dd></div>
-            </dl>
-            <p>Sales link to units, units belong to buildings, and buildings are grouped into markets.</p>
-          </div>
-        </details>
         <div class="workspace">
           <div class="work-area">
             <section class="composer" aria-label="Ask CondoGPT">
-              <form id="question-form" method="POST">
-                <label for="question-input">What would you like to know?</label>
+              <form id="question-form" method="POST" action="#answer-heading">
+                <label for="question-input">Ask about Miami condo sales</label>
                 <div class="input-row">
                   <textarea id="question-input" name="question" rows="2"
-                    placeholder="Which buildings had the most sales in 2023?"
+                    placeholder="Ask about a building, a market, or sale prices…"
                     {% if preview_mode %}maxlength="1000"{% endif %}
                     required>{{ submitted_question if error else '' }}</textarea>
                   <div class="compose-actions">
@@ -124,9 +55,7 @@
                   </div>
                 </div>
               </form>
-              {% if preview_mode %}
-              <p class="hint">Ask for a written answer, a table, or a chart.</p>
-              {% else %}
+              {% if not preview_mode %}
               <div class="voice-controls">
                 <button type="button" id="voice-talk">Talk</button>
                 <button type="button" id="voice-stop" disabled>Stop</button>
@@ -145,24 +74,21 @@
             {% if result %}
             <section class="result" aria-labelledby="answer-heading">
               <div class="answer-heading">
-                <h2 id="answer-heading" tabindex="-1">Analysis</h2>
+                <h2 id="answer-heading" tabindex="-1">{{ submitted_question }}</h2>
                 <button type="button" class="copy-answer" hidden>Copy answer</button>
               </div>
               <p id="copy-status" class="hint" role="status" hidden></p>
-              <p class="answer-question">{{ submitted_question }}</p>
               {% if price %}
               <div class="price-answer">
                 {% if price.median is not none %}
-                <div class="result-block price-headline">
-                  <p class="price-scope">{{ price_period }}</p>
-                  <div class="price-metrics">
-                    <div><p class="price-metric-label">Median sale price</p><p class="price-value">{{ price.median_label }}</p></div>
-                    <div class="price-sample"><strong>{{ "{:,}".format(price.priced_sales) }} recorded {{ 'sale' if price.priced_sales == 1 else 'sales' }}</strong><p>With prices</p></div>
-                  </div>
+                <p class="result-block price-summary">
+                  The median sale price was <strong>{{ price.median_label }}</strong> across
+                  <strong>{{ "{:,}".format(price.priced_sales) }} recorded {{ 'sale' if price.priced_sales == 1 else 'sales' }}</strong> with prices.
                   {% if price.sales != price.priced_sales %}
-                  <p class="price-scope">{{ "{:,}".format(price.sales - price.priced_sales) }} {{ 'sale was' if price.sales - price.priced_sales == 1 else 'sales were' }} missing a price.</p>
+                  {{ "{:,}".format(price.sales - price.priced_sales) }} {{ 'sale was' if price.sales - price.priced_sales == 1 else 'sales were' }} missing a price.
                   {% endif %}
-                </div>
+                </p>
+                <p class="price-scope">{{ price_period }}</p>
                 <figure class="price-distribution" aria-labelledby="distribution-heading">
                   <figcaption>
                     <h3 id="distribution-heading">Sale price distribution</h3>
@@ -219,8 +145,8 @@
                 {% endif %}
               </details>
               {% endif %}
-              <section class="query-evidence" aria-label="Data behind this answer">
-                <h3>{{ 'How this was calculated' if price else 'Data behind this answer' }}</h3>
+              <details class="query-evidence">
+                <summary>{{ 'How this was calculated' if price else 'Data behind this answer' }}</summary>
                 {% for query in evidence %}
                 <details{% if evidence|length == 1 %} open{% endif %}>
                   <summary>
@@ -243,34 +169,97 @@
                 {% else %}
                 <p>No database query was run for this response.</p>
                 {% endfor %}
-              </section>
+              </details>
             </section>
             {% endif %}
+            <section class="suggestions" aria-labelledby="examples-heading" hidden>
+              <h2 id="examples-heading">Explore the data</h2>
+              <ul>
+                <li><button class="example" type="button" data-question="Which buildings on Collins Avenue had the most sales in 2023?"><span class="example-copy"><small>Buildings</small><strong>Top sellers on Collins Avenue</strong></span><span class="example-arrow" aria-hidden="true">↗</span></button></li>
+                <li><button class="example" type="button" data-question="What was the median condo sale price in 2023?"><span class="example-copy"><small>Prices</small><strong>What was the median sale price?</strong></span><span class="example-arrow" aria-hidden="true">↗</span></button></li>
+                <li><button class="example" type="button" data-question="Chart annual condo sales from 2020 to 2023."><span class="example-copy"><small>Trends</small><strong>How did sales change by year?</strong></span><span class="example-arrow" aria-hidden="true">↗</span></button></li>
+              </ul>
+            </section>
           </div>
-          <aside class="research-rail">
-          <section class="suggestions" aria-labelledby="examples-heading" hidden>
-            <h2 id="examples-heading">Research starters</h2>
-            <ul>
-              <li><button class="example" type="button" data-question="Which buildings on Collins Avenue had the most sales in 2023?"><span class="example-copy"><small>Buildings</small><strong>Top sellers on Collins Avenue</strong></span><span class="example-arrow" aria-hidden="true">↗</span></button></li>
-              <li><button class="example" type="button" data-question="What was the median condo sale price in 2023?"><span class="example-copy"><small>Prices</small><strong>What was the median sale price?</strong></span><span class="example-arrow" aria-hidden="true">↗</span></button></li>
-              <li><button class="example" type="button" data-question="Chart annual condo sales from 2020 to 2023."><span class="example-copy"><small>Trends</small><strong>How did sales change by year?</strong></span><span class="example-arrow" aria-hidden="true">↗</span></button></li>
-            </ul>
-          </section>
-          {% if conversation_history %}
-          <section class="conversation-history" aria-labelledby="history-heading">
-            <h2 id="history-heading">Earlier questions</h2>
-            <ol class="history-items">
-              {% for entry in conversation_history|reverse %}
-              <li class="conversation-entry">
-                <details>
-                  <summary>{{ entry.question }}</summary>
-                  <p class="markdown-content">{{ entry.answer or 'No answer returned.' }}</p>
-                </details>
-              </li>
-              {% endfor %}
-            </ol>
-          </section>
-          {% endif %}
+          <aside class="research-rail" aria-label="Market data and history">
+            <section class="market-overview" id="market-overview" aria-labelledby="market-overview-heading">
+              <div class="market-heading">
+                <h2 id="market-overview-heading">Market overview</h2>
+                {% if coverage %}
+                <form method="get" action="{{ url_for('index', _anchor='market-overview') }}" class="market-filters">
+                  <label for="market-year">Closing year
+                    <select id="market-year" name="year">
+                      <option value="all"{% if filter_year is none %} selected{% endif %}>All years</option>
+                      {% for year in coverage.years %}
+                      <option value="{{ year }}"{% if year == filter_year %} selected{% endif %}>{{ year }}</option>
+                      {% endfor %}
+                    </select>
+                  </label>
+                  <label for="market-area">Market
+                    <select id="market-area" name="market">
+                      <option value="all"{% if not filter_market %} selected{% endif %}>All markets</option>
+                      {% for market in coverage.market_options %}
+                      <option value="{{ market.id }}"{% if filter_market and market.id == filter_market.id %} selected{% endif %}>{{ market.name }}</option>
+                      {% endfor %}
+                    </select>
+                  </label>
+                  <button type="submit" class="filter-submit">Apply filters</button>
+                </form>
+                {% endif %}
+              </div>
+              {% if dashboard %}
+              <dl class="market-stats">
+                <div class="median-stat">
+                  <dt>Median sale price</dt>
+                  <dd>{{ dashboard.median_label or 'Unavailable' }}</dd>
+                </div>
+                <div>
+                  <dt>Recorded sales</dt>
+                  <dd>{{ "{:,}".format(dashboard.sales) }}</dd>
+                </div>
+                <div>
+                  <dt>Buildings with sales</dt>
+                  <dd>{{ "{:,}".format(dashboard.buildings) }}</dd>
+                </div>
+              </dl>
+              <div class="market-foot">
+                <p>{{ filter_market.name if filter_market else 'All markets' }} · {{ filter_year if filter_year is not none else 'All years' }}{% if not dashboard.sales %} · No qualifying sales{% endif %}</p>
+                {% if dashboard.priced_sales %}
+                <form method="post" action="{{ url_for('index', year=filter_year if filter_year is not none else 'all', market=filter_market.id if filter_market else 'all', _anchor='answer-heading') }}">
+                  <button type="submit" name="market_price" value="1" class="overview-drilldown">View price breakdown <span aria-hidden="true">↗</span></button>
+                </form>
+                {% endif %}
+              </div>
+              {% else %}
+              <p class="market-unavailable">The market overview is temporarily unavailable.</p>
+              {% endif %}
+            </section>
+            <details class="database-catalog">
+              <summary>About this database{% if coverage %}<span>{{ "{:,}".format(coverage.sales) }} recorded sales{% if coverage.first_year %} · {{ coverage.first_year }}–{{ coverage.last_year }}{% endif %}</span>{% endif %}</summary>
+              <div class="coverage-fields">
+                <dl>
+                  <div><dt>Sales{% if coverage %} · {{ "{:,}".format(coverage.sales) }}{% endif %}</dt><dd>Closing dates and transaction prices</dd></div>
+                  <div><dt>Units{% if coverage %} · {{ "{:,}".format(coverage.units) }}{% endif %}</dt><dd>Bedrooms, bathrooms, and square footage</dd></div>
+                  <div><dt>Buildings{% if coverage %} · {{ "{:,}".format(coverage.buildings) }}{% endif %}</dt><dd>Names, addresses, and years built</dd></div>
+                  <div><dt>Markets{% if coverage %} · {{ "{:,}".format(coverage.markets) }}{% endif %}</dt><dd>Market names linked to buildings</dd></div>
+                </dl>
+              </div>
+            </details>
+            {% if conversation_history %}
+            <section class="conversation-history" aria-labelledby="history-heading">
+              <h2 id="history-heading">Earlier questions</h2>
+              <ol class="history-items">
+                {% for entry in conversation_history|reverse %}
+                <li class="conversation-entry">
+                  <details>
+                    <summary>{{ entry.question }}</summary>
+                    <p class="markdown-content">{{ entry.answer or 'No answer returned.' }}</p>
+                  </details>
+                </li>
+                {% endfor %}
+              </ol>
+            </section>
+            {% endif %}
           </aside>
         </div>
       </main>
