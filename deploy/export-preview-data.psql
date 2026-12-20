@@ -1,0 +1,8 @@
+-- Read-only export. Run from the repository root with the LOCAL database connection.
+\set ON_ERROR_STOP on
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+\copy (SELECT id, name FROM public.core_condomarket ORDER BY id) TO 'generated/preview-data/markets.csv' WITH (FORMAT csv, HEADER, ENCODING 'UTF8')
+\copy (SELECT id, alt_name, address, year_built, approved, market_id FROM public.core_condobuilding ORDER BY id) TO 'generated/preview-data/buildings.csv' WITH (FORMAT csv, HEADER, ENCODING 'UTF8')
+\copy (SELECT id, building_id, NULL::text AS unit_no, beds, full_baths, sf, blacklist FROM public.core_condounit ORDER BY id) TO 'generated/preview-data/units.csv' WITH (FORMAT csv, HEADER, ENCODING 'UTF8')
+\copy (SELECT row_number() OVER (ORDER BY condosale.id) AS id, condosale.condo_unit_id, condosale.closing_date, condosale.sale_price, condosale.blacklist FROM public.core_condosale AS condosale ORDER BY condosale.id) TO 'generated/preview-data/sales.csv' WITH (FORMAT csv, HEADER, ENCODING 'UTF8')
+COMMIT;

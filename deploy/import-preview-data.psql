@@ -1,0 +1,8 @@
+-- Run from the repository root against the empty HOSTED schema as its owner.
+\set ON_ERROR_STOP on
+BEGIN;
+\copy public.core_condomarket (id, name) FROM 'generated/preview-data/markets.csv' WITH (FORMAT csv, HEADER, ENCODING 'UTF8')
+\copy public.core_condobuilding (id, alt_name, address, year_built, approved, market_id) FROM 'generated/preview-data/buildings.csv' WITH (FORMAT csv, HEADER, ENCODING 'UTF8')
+\copy public.core_condounit (id, building_id, unit_no, beds, full_baths, sf, blacklist) FROM 'generated/preview-data/units.csv' WITH (FORMAT csv, HEADER, ENCODING 'UTF8')
+\copy public.core_condosale (id, condo_unit_id, closing_date, sale_price, blacklist) FROM 'generated/preview-data/sales.csv' WITH (FORMAT csv, HEADER, ENCODING 'UTF8')
+COMMIT;
