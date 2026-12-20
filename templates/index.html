@@ -44,6 +44,34 @@
             </figcaption>
           </figure>
         </section>
+        <section class="coverage" aria-labelledby="coverage-heading">
+          <div class="coverage-main">
+            <div class="coverage-copy">
+              <h2 id="coverage-heading">What’s in the database</h2>
+              <p>Historical Miami condo transactions linked to the units, buildings, and markets where they took place.</p>
+            </div>
+            {% if coverage %}
+            <dl class="coverage-stats">
+              <div><dt>Recorded sales</dt><dd>{{ "{:,}".format(coverage.sales) }}</dd></div>
+              <div><dt>Buildings</dt><dd>{{ "{:,}".format(coverage.buildings) }}</dd></div>
+              <div><dt>Units</dt><dd>{{ "{:,}".format(coverage.units) }}</dd></div>
+              <div><dt>Years with recorded sales</dt><dd>{% if coverage.first_year %}{{ coverage.first_year }}–{{ coverage.last_year }}{% else %}None yet{% endif %}</dd></div>
+            </dl>
+            {% else %}
+            <p class="coverage-unavailable">Coverage totals are temporarily unavailable.</p>
+            {% endif %}
+          </div>
+          <details class="coverage-fields">
+            <summary>Explore the four record types</summary>
+            <dl>
+              <div><dt>Sales</dt><dd>Closing dates and transaction prices</dd></div>
+              <div><dt>Units</dt><dd>Bedrooms, full bathrooms, and square footage</dd></div>
+              <div><dt>Buildings</dt><dd>Names, addresses, and years built</dd></div>
+              <div><dt>Markets</dt><dd>Market names linked to buildings</dd></div>
+            </dl>
+            <p>Sales link to units, units belong to buildings, and buildings are grouped into markets.</p>
+          </details>
+        </section>
         <div class="workspace">
           <div class="work-area">
             <section class="composer" aria-label="Ask CondoGPT">
@@ -89,6 +117,30 @@
               {% for res in result %}
               <div class="result-block">{{ res }}</div>
               {% endfor %}
+              <section class="query-evidence" aria-label="Data behind this answer">
+                <h3>Data behind this answer</h3>
+                {% for query in evidence %}
+                <details{% if evidence|length == 1 %} open{% endif %}>
+                  <summary>
+                    <span>Query {{ loop.index }} <span class="evidence-divider" aria-hidden="true">·</span>
+                    {% if query.row_count is none %}No result available
+                    {% elif query.row_count == 1 %}1 row returned
+                    {% else %}{{ "{:,}".format(query.row_count) }} rows returned{% endif %}</span>
+                  </summary>
+                  {% if query.filters %}
+                  <ul>{% for filter in query.filters %}<li>{{ filter }}</li>{% endfor %}</ul>
+                  {% else %}
+                  <p>No WHERE filters. See SQL for joins and other conditions.</p>
+                  {% endif %}
+                  <details class="evidence-sql">
+                    <summary>View SQL</summary>
+                    <pre><code>{{ query.sql }}</code></pre>
+                  </details>
+                </details>
+                {% else %}
+                <p>No database query was run for this response.</p>
+                {% endfor %}
+              </section>
             </section>
             {% endif %}
           </div>
@@ -96,7 +148,7 @@
           <section class="suggestions" aria-labelledby="examples-heading" hidden>
             <h2 id="examples-heading">Research starters</h2>
             <ul>
-              <li><button class="example" type="button" data-question="Which five buildings had the most condo sales in 2023?"><span class="example-copy"><small>Buildings</small><strong>Which buildings sold the most?</strong></span><span class="example-arrow" aria-hidden="true">↗</span></button></li>
+              <li><button class="example" type="button" data-question="Which buildings on Collins Avenue had the most sales in 2023?"><span class="example-copy"><small>Buildings</small><strong>Top sellers on Collins Avenue</strong></span><span class="example-arrow" aria-hidden="true">↗</span></button></li>
               <li><button class="example" type="button" data-question="What was the median condo sale price in 2023?"><span class="example-copy"><small>Prices</small><strong>What was the median sale price?</strong></span><span class="example-arrow" aria-hidden="true">↗</span></button></li>
               <li><button class="example" type="button" data-question="Chart annual condo sales from 2020 to 2023."><span class="example-copy"><small>Trends</small><strong>How did sales change by year?</strong></span><span class="example-arrow" aria-hidden="true">↗</span></button></li>
             </ul>

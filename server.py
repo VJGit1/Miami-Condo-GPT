@@ -2,6 +2,7 @@
 import os
 import re
 from uuid import uuid4
+from functools import lru_cache
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -11,7 +12,8 @@ from flask import Flask, abort, jsonify, render_template, request, send_from_dir
 from langgraph.errors import GraphRecursionError
 from openai import OpenAIError
 
-from main import GENERATED_DIR, PREVIEW_MODE, database_url, get_agent_executor, get_database, process_question
+from main import GENERATED_DIR, PREVIEW_MODE, database_url, get_agent_executor, get_database, process_markdown, process_question, render_sql_rows
+from research import ResearchQueryError, collins_ranking, collins_ranking_year, database_coverage
 from voice_groq import VoiceConfigError, load_speech_models, synthesize_speech, transcribe_audio
 
 app = Flask(__name__)
@@ -136,10 +138,52 @@ def health():
     return jsonify(status="ready" if ready else "unavailable", checks=checks), 200 if ready else 503
 
 
+@lru_cache(maxsize=1)
+def coverage_for(url):
+    return database_coverage(get_database(url))
+
+
+def overview():
+    try:
+        url = database_url()
+        return coverage_for(url) if url is not None else None
+    except Exception as exc:
+        app.logger.warning("Database overview unavailable (%s)", type(exc).__name__)
+        return None
+
+
+def run_research(question, history, evidence):
+    year = collins_ranking_year(question)
+    if PREVIEW_MODE and year is not None:
+        try:
+            url = database_url()
+            if url is None:
+                raise ResearchQueryError("Connect the condo database and try again.")
+            output, details = collins_ranking(get_database(url), year)
+        except ResearchQueryError:
+            raise
+        except Exception as exc:
+            app.logger.warning("Collins Avenue analysis failed (%s)", type(exc).__name__)
+            raise ResearchQueryError("The condo database could not complete the lookup. Try again.") from exc
+        evidence.append(details)
+        result = render_sql_rows(output)
+        return [result] if result else [process_markdown("No qualifying sales matched those filters.")]
+
+    if get_agent_executor() is None:
+        raise ResearchQueryError("The assistant is unavailable. Check the database and OpenAI configuration.")
+    result = process_question(question, history, evidence=evidence)
+    if evidence and all(item.row_count is None for item in evidence):
+        raise ResearchQueryError("The database queries failed. Try rephrasing your question.")
+    if not result:
+        raise ResearchQueryError("The analysis returned no answer. Try rephrasing your question.")
+    return result
+
+
 @app.route("/", methods=["GET", "POST"])
 def index():
     result, error, status = None, None, 200
     submitted_question = ""
+    evidence = []
     prior_history = []
     if app.secret_key:
         if "user_id" not in session:
@@ -155,15 +199,15 @@ def index():
             prior_history = []
         elif not question or (PREVIEW_MODE and len(question) > 1000):
             error, status = "Enter a question up to 1,000 characters." if PREVIEW_MODE else "Enter a question.", 400
-        elif get_agent_executor() is None:
-            error, status = "The assistant is unavailable. Check the database and OpenAI configuration.", 503
         else:
             try:
-                result = process_question(question, prior_history)
+                result = run_research(question, prior_history, evidence)
                 answer = plain_text_answer(result)
                 if PREVIEW_MODE:
                     question, answer = question[:250], answer[:500]
                 add_to_conversation_history(question, answer)
+            except ResearchQueryError as exc:
+                error, status = str(exc), 502
             except (OpenAIError, GraphRecursionError) as exc:
                 app.logger.warning("Assistant request failed (%s)", type(exc).__name__)
                 error, status = "The assistant could not complete the request. Try a shorter question.", 502
@@ -175,6 +219,8 @@ def index():
         result=result,
         error=error,
         submitted_question=submitted_question,
+        evidence=evidence,
+        coverage=overview(),
         conversation_history=prior_history,
         include_map=bool(browser_key) and result_includes_map(result),
         preview_mode=PREVIEW_MODE,
