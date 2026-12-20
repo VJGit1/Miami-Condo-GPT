@@ -67,7 +67,7 @@ npx vercel@latest project create condo-gpt-preview
 npx vercel@latest link --project condo-gpt-preview
 ~~~
 
-Open the project dashboard. Check that the **Framework Preset** is **Flask** and the root directory is the repository root. The repo supplies Python 3.12 and the `vercel_app:app` entry point. Leave custom build and output settings blank. [Flask on Vercel](https://vercel.com/docs/frameworks/backend/flask)
+Open the project dashboard and check that the root directory is the repository root. The repo sets the **Flask** preset in `vercel.json`, uses Python 3.12, and exposes the app through `app.py`. Vercel installs the runtime dependencies from `requirements.txt`. Leave custom build and output settings blank. [Flask on Vercel](https://vercel.com/docs/frameworks/backend/flask)
 
 In **Settings → Deployment Protection**, enable **Vercel Authentication** with **All Deployments**. This protects the project's Production URL as well as its Preview URLs. Confirm the setting before uploading the app. [Vercel Deployment Protection](https://vercel.com/docs/deployment-protection)
 
