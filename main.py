@@ -49,7 +49,8 @@ Distinguish a successful result with zero rows from a blocked or failed query.
 For top or bottom N questions, use ORDER BY and LIMIT. The app displays ordered result rows.
 For a chart, query the data and call show_chart with matching labels and numeric values.
 Use the saved conversation to interpret follow-up requests. Describe data gaps and never invent figures.
-This preview supports text, tables, and charts. PDF export, maps, and voice are unavailable.
+For building results, alias the building name as Building and include its street Address so the app can map it.
+This preview supports text, tables, charts, and maps for matched buildings. PDF export and voice are unavailable.
 """
 
 agent_lock = Lock()

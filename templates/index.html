@@ -117,6 +117,38 @@
               {% for res in result %}
               <div class="result-block">{{ res }}</div>
               {% endfor %}
+              {% if building_map %}
+              <details id="building-map" class="building-map">
+                <summary><span class="map-summary-title">{{ 'Explore buildings in 3D' if building_map.markers else 'Building locations' }}</span>
+                  <span class="map-count">{{ building_map.markers|length }} located</span></summary>
+                {% if building_map.unmapped %}
+                <p class="map-note">The location catalog is missing {{ building_map.unmapped }} {{ 'building' if building_map.unmapped == 1 else 'buildings' }} from this result.</p>
+                {% endif %}
+                {% if building_map.markers %}
+                <div class="map-actions">
+                  <button type="button" data-map-mode aria-pressed="true" disabled>3D view</button>
+                  <button type="button" data-map-reset disabled>Show all buildings</button>
+                </div>
+                <div id="building-map-canvas" class="building-map-canvas" aria-label="Interactive map of buildings from the answer" hidden></div>
+                <p id="building-map-status" class="map-note" role="status"></p>
+                <ol class="map-buildings">
+                  {% for point in building_map.markers %}
+                  <li>
+                    <button type="button" data-map-index="{{ loop.index0 }}" disabled>
+                      <span class="map-index" aria-hidden="true">{{ loop.index }}</span>
+                      <span class="map-address"><strong>{{ point.name }}</strong><small>{{ point.address }}</small></span>
+                      {% if point.sales is not none %}
+                      <span class="map-sales">{{ '{:,}'.format(point.sales) }} {{ 'sale' if point.sales == 1 else 'sales' }}</span>
+                      {% endif %}
+                    </button>
+                  </li>
+                  {% endfor %}
+                </ol>
+                <script id="building-map-data" type="application/json">{{ building_map.markers|tojson }}</script>
+                <script type="module" src="{{ url_for('static', filename='building-map.js') }}"></script>
+                {% endif %}
+              </details>
+              {% endif %}
               <section class="query-evidence" aria-label="Data behind this answer">
                 <h3>Data behind this answer</h3>
                 {% for query in evidence %}

@@ -212,6 +212,7 @@ def index():
                 app.logger.warning("Assistant request failed (%s)", type(exc).__name__)
                 error, status = "The assistant could not complete the request. Try a shorter question.", 502
 
+    building_map = next((query.building_map for query in reversed(evidence) if query.building_map), None)
     browser_key = None if PREVIEW_MODE else os.getenv("GMAPS_BROWSER_API_KEY")
     return render_template(
         "index.html",
@@ -220,6 +221,7 @@ def index():
         error=error,
         submitted_question=submitted_question,
         evidence=evidence,
+        building_map=building_map,
         coverage=overview(),
         conversation_history=prior_history,
         include_map=bool(browser_key) and result_includes_map(result),

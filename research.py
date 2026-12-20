@@ -2,11 +2,12 @@
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import sqlparse
 from sqlparse.sql import TokenList, Where
 
+from map_locations import BuildingMap, match_buildings
 from sql_gateway import safe_run, validate_sql
 
 
@@ -19,6 +20,7 @@ class QueryEvidence:
     sql: str
     row_count: int | None
     filters: tuple[str, ...]
+    building_map: BuildingMap | None = None
 
 
 _COLLINS_RANKING = re.compile(
@@ -65,10 +67,9 @@ LIMIT 5
     evidence = query_evidence(validation.sql or sql, output)
     if evidence.row_count is None:
         raise ResearchQueryError("The Collins Avenue query failed. Try the question again.")
-    return output, QueryEvidence(
-        evidence.sql,
-        evidence.row_count,
-        (f"Closing dates in {year}", "Collins Avenue or Collins Ave in the building address",
+    return output, replace(
+        evidence,
+        filters=(f"Closing dates in {year}", "Collins Avenue or Collins Ave in the building address",
          "Approved buildings only", "Flagged units and sales excluded",
          "Miami-Dade market excluded", "Top 5 buildings by sale count"),
     )
@@ -94,11 +95,15 @@ def _filters(token_list: TokenList):
 def query_evidence(sql: str, tool_output: str) -> QueryEvidence:
     validation = validate_sql(sql)
     actual_sql = validation.sql if validation.ok else sql
+    building_map = None
     try:
         payload = json.loads(tool_output)
         rows = payload.get("rows") if isinstance(payload, dict) else None
         count = len(rows) if isinstance(rows, list) else None
+        columns = payload.get("columns") if isinstance(payload, dict) else None
+        if isinstance(columns, list) and isinstance(rows, list):
+            building_map = match_buildings(columns, rows)
     except ValueError:
         count = None
     filters = tuple(clause for statement in sqlparse.parse(actual_sql) for clause in _filters(statement))
-    return QueryEvidence(actual_sql, count, filters)
+    return QueryEvidence(actual_sql, count, filters, building_map)

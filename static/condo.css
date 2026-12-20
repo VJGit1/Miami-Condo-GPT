@@ -147,3 +147,34 @@ pre { overflow: auto; padding: 12px; border-radius: 8px; }
   .coverage-main, .coverage-fields { padding-inline: 16px; }
   .coverage-stats, .coverage-fields dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.building-map { margin-top: 24px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.building-map > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  cursor: pointer;
+  background: var(--raised);
+}
+.building-map > summary::before { content: "+"; color: var(--accent); font-weight: 600; }
+.building-map[open] > summary::before { content: "\2212"; }
+.building-map > summary:focus-visible { outline-offset: -4px; }
+.map-summary-title { font-weight: 600; }
+.map-count { margin-left: auto; color: var(--muted); font-size: .875rem; white-space: nowrap; }
+.map-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
+.map-actions button { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--accent-dark); font-size: .875rem; }
+.map-actions button[aria-pressed="true"], .map-actions button:hover:not(:disabled) { background: var(--raised); }
+.building-map-canvas { height: clamp(280px, 48vw, 440px); width: 100%; background: var(--panel); }
+.map-note { margin: 8px 16px; color: var(--muted); font-size: .875rem; line-height: 1.25rem; }
+.map-buildings { margin: 0; padding: 8px 16px 16px; list-style: none; }
+.map-buildings li + li { border-top: 1px solid var(--border); }
+.map-buildings button { display: flex; width: 100%; align-items: center; gap: 12px; padding: 12px 8px; border: 0; background: transparent; text-align: left; color: var(--ink); }
+.map-buildings button:disabled { opacity: 1; }
+.map-buildings button:hover:not(:disabled) { background: var(--raised); }
+.map-index, .building-pin { display: grid; place-items: center; flex: 0 0 auto; min-width: 24px; height: 24px; border-radius: 50%; background: var(--accent-dark); color: white; font-size: .75rem; font-weight: 600; }
+.building-pin { background: var(--accent-dark); border: 2px solid white; box-shadow: 0 2px 8px #16291f66; min-width: 32px; height: 32px; }
+.map-address { min-width: 0; flex: 1; }
+.map-address strong, .map-address small { display: block; overflow-wrap: anywhere; }
+.map-address small, .map-sales { color: var(--muted); font-size: .875rem; }
+.map-sales { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
