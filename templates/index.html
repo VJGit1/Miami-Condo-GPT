@@ -24,7 +24,7 @@
         {% if conversation_history or result %}
         <form method="POST">
           <input type="hidden" name="sign_out" value="true" />
-          <button type="submit" class="reset">Clear memory</button>
+          <button type="submit" class="reset">Clear history</button>
         </form>
         {% endif %}
       </header>
@@ -75,9 +75,13 @@
             <section class="result" aria-labelledby="answer-heading">
               <div class="answer-heading">
                 <h2 id="answer-heading" tabindex="-1">{{ submitted_question }}</h2>
-                <button type="button" class="copy-answer" hidden>Copy answer</button>
               </div>
-              <p id="copy-status" class="hint" role="status" hidden></p>
+              <div class="answer-actions" aria-label="Answer actions">
+                <button type="button" class="download-answer" hidden>Download answer (.txt)</button>
+                <button type="button" class="copy-answer" hidden>Copy answer</button>
+                <a href="{{ url_for('index', year=filter_year if filter_year is not none else 'all', market=filter_market.id if filter_market else 'all', _anchor='question-input') }}">Clear answer</a>
+              </div>
+              <p id="answer-status" class="hint" role="status" hidden></p>
               {% if price %}
               <div class="price-answer">
                 {% if price.median is not none %}
@@ -127,6 +131,7 @@
                 </div>
                 <div id="building-map-canvas" class="building-map-canvas" aria-label="Interactive map of buildings from the answer" hidden></div>
                 <p id="building-map-status" class="map-note" role="status"></p>
+                <p class="map-note">Basemap by <a href="https://openfreemap.org/">OpenFreeMap</a>. Pins use building locations from the CondoGPT dataset.</p>
                 <ol class="map-buildings">
                   {% for point in building_map.markers %}
                   <li>
