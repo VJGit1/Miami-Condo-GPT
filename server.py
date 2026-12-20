@@ -2,7 +2,6 @@
 import os
 import re
 from uuid import uuid4
-from functools import lru_cache
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -13,7 +12,9 @@ from langgraph.errors import GraphRecursionError
 from openai import OpenAIError
 
 from main import GENERATED_DIR, PREVIEW_MODE, database_url, get_agent_executor, get_database, process_markdown, process_question, render_sql_rows
-from research import ResearchQueryError, collins_ranking, collins_ranking_year, database_coverage
+from research import (
+    ResearchQueryError, collins_ranking, collins_ranking_year, database_coverage, market_snapshot, median_price_year,
+)
 from voice_groq import VoiceConfigError, load_speech_models, synthesize_speech, transcribe_audio
 
 app = Flask(__name__)
@@ -138,15 +139,10 @@ def health():
     return jsonify(status="ready" if ready else "unavailable", checks=checks), 200 if ready else 503
 
 
-@lru_cache(maxsize=1)
-def coverage_for(url):
-    return database_coverage(get_database(url))
-
-
 def overview():
     try:
         url = database_url()
-        return coverage_for(url) if url is not None else None
+        return database_coverage(get_database(url)) if url is not None else None
     except Exception as exc:
         app.logger.warning("Database overview unavailable (%s)", type(exc).__name__)
         return None
@@ -179,10 +175,50 @@ def run_research(question, history, evidence):
     return result
 
 
+def selected_market_scope(coverage, year_value, market_value):
+    years = coverage["years"] if coverage else []
+    markets = coverage["market_options"] if coverage else []
+    default_year = years[0] if years else None
+    year = None
+    if year_value != "all":
+        year = next((year for year in years if str(year) == year_value), default_year)
+    market = next((option for option in markets if str(option["id"]) == market_value), None)
+    return year, market
+
+
+def load_market_snapshot(year, market=None):
+    url = database_url()
+    if url is None:
+        raise ResearchQueryError("Connect the condo database and try again.")
+    try:
+        return market_snapshot(get_database(url), year, market["id"] if market else None, market["name"] if market else None)
+    except ResearchQueryError:
+        raise
+    except Exception as exc:
+        app.logger.warning("Market analysis failed (%s)", type(exc).__name__)
+        raise ResearchQueryError("The price analysis is temporarily unavailable.") from exc
+
+
+def price_answer(snapshot, period):
+    if snapshot.median is None:
+        return f"No recorded sales with a price matched {period}."
+    noun = "sale" if snapshot.priced_sales == 1 else "sales"
+    return f"The median condo sale price was {snapshot.median_label} across {snapshot.priced_sales:,} recorded {noun} in {period}."
+
+
 @app.route("/", methods=["GET", "POST"])
 def index():
     result, error, status = None, None, 200
     submitted_question = ""
+    coverage = overview()
+    year, market = selected_market_scope(coverage, request.args.get("year"), request.args.get("market"))
+    period = f"{market['name'] if market else 'All markets'} · {year if year is not None else 'All years'}"
+    dashboard = dashboard_evidence = price = price_period = None
+    if coverage is not None:
+        try:
+            dashboard, dashboard_evidence = load_market_snapshot(year, market)
+        except ResearchQueryError as exc:
+            app.logger.warning("Market overview unavailable (%s)", exc)
     evidence = []
     prior_history = []
     if app.secret_key:
@@ -191,6 +227,9 @@ def index():
         prior_history = list(get_conversation_history())
     if request.method == "POST":
         question = request.form.get("question", "").strip()
+        dashboard_price = request.form.get("market_price") == "1"
+        if dashboard_price:
+            question = f"Median condo sale price for {period}"
         submitted_question = question
         if not app.secret_key:
             error, status = "The assistant is unavailable. Set FLASK_SECRET to enable sessions.", 503
@@ -201,8 +240,26 @@ def index():
             error, status = "Enter a question up to 1,000 characters." if PREVIEW_MODE else "Enter a question.", 400
         else:
             try:
-                result = run_research(question, prior_history, evidence)
-                answer = plain_text_answer(result)
+                median_year = median_price_year(question)
+                if dashboard_price:
+                    if dashboard is None:
+                        raise ResearchQueryError("The price analysis is temporarily unavailable.")
+                    price, price_period = dashboard, period
+                    evidence.append(dashboard_evidence)
+                elif median_year is not None:
+                    if dashboard is not None and year == median_year and market is None:
+                        price, details = dashboard, dashboard_evidence
+                    else:
+                        price, details = load_market_snapshot(median_year)
+                    price_period = f"All markets · {median_year}"
+                    evidence.append(details)
+
+                if price is not None:
+                    answer = price_answer(price, price_period)
+                    result = [answer]
+                else:
+                    result = run_research(question, prior_history, evidence)
+                    answer = plain_text_answer(result)
                 if PREVIEW_MODE:
                     question, answer = question[:250], answer[:500]
                 add_to_conversation_history(question, answer)
@@ -222,7 +279,12 @@ def index():
         submitted_question=submitted_question,
         evidence=evidence,
         building_map=building_map,
-        coverage=overview(),
+        coverage=coverage,
+        dashboard=dashboard,
+        filter_year=year,
+        filter_market=market,
+        price=price,
+        price_period=price_period,
         conversation_history=prior_history,
         include_map=bool(browser_key) and result_includes_map(result),
         preview_mode=PREVIEW_MODE,

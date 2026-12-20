@@ -1,9 +1,11 @@
 import os
+from decimal import Decimal
 import unittest
 from unittest.mock import Mock, patch
 
 import main
 import server
+from research import MarketSnapshot, QueryEvidence
 from tools import SafeSQLQueryTool, setup_tools
 
 
@@ -46,3 +48,22 @@ class TestPreview(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["checks"]["openai"], "configured")
         db.run.assert_called_once_with("SELECT 1")
+
+    def test_market_breakdown_uses_the_dashboard_selection(self):
+        market = {"id": 8, "name": "Miami Beach"}
+        coverage = {
+            "years": [2024, 2023], "market_options": [market],
+            "sales": 5, "buildings": 2, "units": 3, "markets": 1, "first_year": 2023, "last_year": 2024,
+        }
+        snapshot = MarketSnapshot(5, 2, 4, Decimal("970000"), (1, 2, 1, 0, 0))
+        details = QueryEvidence("SELECT 1", 1, ("Market: Miami Beach",))
+        with patch.dict(server.app.config, SECRET_KEY="test"), patch(
+            "server.overview", return_value=coverage,
+        ), patch("server.load_market_snapshot", return_value=(snapshot, details)) as load:
+            response = server.app.test_client().post("/?year=2023&market=8", data={"market_price": "1"})
+        load.assert_called_once_with(2023, market)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"$970,000", response.data)
+        self.assertIn(b"4 recorded sales", response.data)
+        self.assertIn(b"1 sale was missing a price", response.data)
+        self.assertIn(b"Sale price distribution", response.data)
