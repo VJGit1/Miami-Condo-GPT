@@ -8,9 +8,10 @@ load_dotenv()
 
 import sqlparse
 from flask import Flask, abort, jsonify, render_template, request, send_from_directory, session
-from flask_cors import CORS
+from langgraph.errors import GraphRecursionError
+from openai import OpenAIError
 
-from main import GENERATED_DIR, process_question
+from main import GENERATED_DIR, PREVIEW_MODE, database_url, get_agent_executor, get_database, process_question
 from voice_groq import VoiceConfigError, load_speech_models, synthesize_speech, transcribe_audio
 
 app = Flask(__name__)
@@ -18,7 +19,8 @@ app = Flask(__name__)
 
 app.secret_key = os.getenv("FLASK_SECRET")
 
-CORS(app, resources={r"/*": {"origins": "*"}})
+if PREVIEW_MODE:
+    app.config.update(SESSION_COOKIE_SECURE=True, SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=16 * 1024)
 
 
 def format_sql(sql):
@@ -72,6 +74,8 @@ def add_to_conversation_history(question, answer):
 
 @app.route("/downloads/<filename>")
 def download_pdf(filename):
+    if PREVIEW_MODE:
+        abort(404)
     safe_name = os.path.basename(filename)
     if safe_name != filename or not PDF_NAME.fullmatch(safe_name):
         abort(404)
@@ -84,6 +88,8 @@ def download_pdf(filename):
 
 @app.route("/voice/transcribe", methods=["POST"])
 def voice_transcribe():
+    if PREVIEW_MODE:
+        abort(404)
     audio = request.files.get("audio")
     if audio is None:
         return jsonify(error="Record a short question and try again."), 400
@@ -99,6 +105,8 @@ def voice_transcribe():
 
 @app.route("/voice/speak", methods=["POST"])
 def voice_speak():
+    if PREVIEW_MODE:
+        abort(404)
     payload = request.get_json(silent=True) or {}
     text = payload.get("text") if isinstance(payload, dict) else ""
     if not str(text or "").strip():
@@ -110,36 +118,64 @@ def voice_speak():
     return audio, 200, {"Content-Type": "audio/wav"}
 
 
+@app.get("/healthz")
+def health():
+    checks = {
+        "session": "configured" if app.secret_key else "missing",
+        "openai": "configured" if os.getenv("OPENAI_API_KEY") else "missing",
+        "database": "missing",
+    }
+    try:
+        if (url := database_url()) is not None:
+            get_database(url).run("SELECT 1")
+            checks["database"] = "reachable"
+    except Exception as exc:
+        app.logger.warning("Database health check failed (%s)", type(exc).__name__)
+        checks["database"] = "unavailable"
+    ready = checks == {"session": "configured", "openai": "configured", "database": "reachable"}
+    return jsonify(status="ready" if ready else "unavailable", checks=checks), 200 if ready else 503
+
+
 @app.route("/", methods=["GET", "POST"])
 def index():
-    result = None
-    formatted_query = None
-    if "user_id" not in session:
-        session["user_id"] = str(uuid4())
-    prior_history = list(get_conversation_history())
+    result, error, status = None, None, 200
+    prior_history = []
+    if app.secret_key:
+        if "user_id" not in session:
+            session["user_id"] = str(uuid4())
+        prior_history = list(get_conversation_history())
     if request.method == "POST":
-        if request.form.get("sign_out", None):
+        question = request.form.get("question", "").strip()
+        if not app.secret_key:
+            error, status = "The assistant is unavailable. Set FLASK_SECRET to enable sessions.", 503
+        elif request.form.get("sign_out"):
             session.clear()
-            return render_template(
-                "index.html",
-                result=None,
-                query=formatted_query,
-                conversation_history=[],
-                include_map=False,
-                gmaps_api_key=os.getenv("GPLACES_API_KEY"),
-            )
-        question = request.form["question"]
-        result = process_question(question, prior_history)
-        add_to_conversation_history(question, plain_text_answer(result))
+            prior_history = []
+        elif not question or (PREVIEW_MODE and len(question) > 1000):
+            error, status = "Enter a question up to 1,000 characters." if PREVIEW_MODE else "Enter a question.", 400
+        elif get_agent_executor() is None:
+            error, status = "The assistant is unavailable. Check the database and OpenAI configuration.", 503
+        else:
+            try:
+                result = process_question(question, prior_history)
+                answer = plain_text_answer(result)
+                if PREVIEW_MODE:
+                    question, answer = question[:250], answer[:500]
+                add_to_conversation_history(question, answer)
+            except (OpenAIError, GraphRecursionError) as exc:
+                app.logger.warning("Assistant request failed (%s)", type(exc).__name__)
+                error, status = "The assistant could not complete the request. Try a shorter question.", 502
 
+    browser_key = None if PREVIEW_MODE else os.getenv("GMAPS_BROWSER_API_KEY")
     return render_template(
         "index.html",
-        gmaps_api_key=os.getenv("GPLACES_API_KEY"),
+        gmaps_api_key=browser_key,
         result=result,
-        query=formatted_query,
+        error=error,
         conversation_history=prior_history,
-        include_map=result_includes_map(result),
-    )
+        include_map=bool(browser_key) and result_includes_map(result),
+        preview_mode=PREVIEW_MODE,
+    ), status
 
 
 if __name__ == "__main__":
@@ -147,4 +183,4 @@ if __name__ == "__main__":
         load_speech_models()
     except VoiceConfigError as exc:
         print(exc)
-    app.run(debug=True)
+    app.run(debug=os.getenv("FLASK_DEBUG") == "1")

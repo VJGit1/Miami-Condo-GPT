@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "vercel_app.py": {
+      "maxDuration": 120,
+      "excludeFiles": "{.env*,sample_db.sql,prefix.py,boilerplate.py,examples.py,sandbox.py,generated/**,deploy/**,tests/**}"
+    }
+  }
+}

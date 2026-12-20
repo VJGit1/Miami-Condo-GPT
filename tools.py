@@ -10,7 +10,6 @@ from html import escape
 from typing import Any, Optional, Type
 
 import requests
-from googlemaps import Client as GoogleMaps
 from langchain.agents.agent_toolkits import create_retriever_tool
 from langchain.tools import BaseTool
 from langchain_community.agent_toolkits import SQLDatabaseToolkit
@@ -21,6 +20,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sql_gateway import safe_run
 
 PLACES_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
+
+
+def _google_maps_client(api_key: str | None):
+    from googlemaps import Client
+
+    return Client(api_key)
 
 
 # --- Schema Models for Tools ---
@@ -102,7 +107,7 @@ class GeocodingTool(BaseTool):
 
     def _run(self, address: str) -> str:
         try:
-            client = self.gmaps_client or GoogleMaps(os.getenv("GPLACES_API_KEY"))
+            client = self.gmaps_client or _google_maps_client(os.getenv("GPLACES_API_KEY"))
             geocode_result = client.geocode(address)
             if geocode_result:
                 location = geocode_result[0]["geometry"]["location"]
@@ -120,7 +125,7 @@ class DirectionsTool(BaseTool):
 
     def _run(self, origin: str, destination: str) -> str:
         try:
-            client = self.gmaps_client or GoogleMaps(os.getenv("GPLACES_API_KEY"))
+            client = self.gmaps_client or _google_maps_client(os.getenv("GPLACES_API_KEY"))
             directions_result = client.directions(origin, destination, mode="driving")
             if directions_result:
                 leg = directions_result[0]["legs"][0]
@@ -260,7 +265,7 @@ class ShowMapTool(BaseTool):
         if self.gmaps_client is None and not api_key:
             return None
         try:
-            client = self.gmaps_client or GoogleMaps(api_key)
+            client = self.gmaps_client or _google_maps_client(api_key)
             result = client.geocode(address)
             if not result:
                 return None
@@ -370,10 +375,12 @@ def _proper_noun_tool(db: Any) -> Optional[BaseTool]:
         return None
 
 
-def setup_tools(db: Any, llm: Any) -> list[BaseTool]:
+def setup_tools(db: Any, llm: Any, *, preview: bool = False) -> list[BaseTool]:
     """Initialize and assemble agent tools."""
     tools = _sql_tools(db, llm)
     tools.append(ShowChartTool())
+    if preview:
+        return tools
 
     retriever_tool = _proper_noun_tool(db)
     if retriever_tool:
@@ -383,12 +390,13 @@ def setup_tools(db: Any, llm: Any) -> list[BaseTool]:
     gmaps_api_key = os.getenv("GPLACES_API_KEY")
     if gmaps_api_key:
         try:
-            gmaps_client = GoogleMaps(gmaps_api_key)
+            gmaps_client = _google_maps_client(gmaps_api_key)
         except Exception as exc:
             print(f"Note: Google Maps client unavailable: {exc}")
 
     try:
-        tools.append(ShowMapTool(gmaps_client=gmaps_client))
+        if os.getenv("GMAPS_BROWSER_API_KEY"):
+            tools.append(ShowMapTool(gmaps_client=gmaps_client))
         tools.append(PlacesTool())
     except Exception as exc:
         print(f"Note: Google Places tool unavailable: {exc}")

@@ -3,6 +3,7 @@ venv/
 .venv/
 gpt_env/
 env/
+.vercel/
 
 # Secrets — never commit
 .env

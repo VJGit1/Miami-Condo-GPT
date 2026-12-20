@@ -234,6 +234,7 @@ def _run_with_timeout(db: Any, sql: str, timeout_ms: int) -> str:
         with engine.connect() as conn:
             trans = conn.begin()
             try:
+                conn.execute(text("SET TRANSACTION READ ONLY"))
                 conn.execute(text(f"SET LOCAL statement_timeout = {timeout_ms}"))
                 result_proxy = conn.execute(text(sql))
                 if result_proxy.returns_rows:

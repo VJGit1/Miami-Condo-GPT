@@ -1,0 +1,12 @@
+.env
+.env.*
+.vercel
+sample_db.sql
+prefix.py
+boilerplate.py
+examples.py
+sandbox.py
+generated/
+deploy/
+tests/
+*.pdf

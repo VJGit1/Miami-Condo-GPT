@@ -1,8 +1,10 @@
 import ast
 import json
+import logging
 import os
 import re
-from urllib.parse import quote_plus
+from functools import lru_cache
+from threading import Lock
 from uuid import uuid4
 from dotenv import load_dotenv
 
@@ -13,11 +15,13 @@ import nh3
 import sqlparse
 from markupsafe import Markup, escape
 
-from googlemaps import Client as GoogleMaps
 from langchain_community.utilities.sql_database import SQLDatabase
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from langgraph.prebuilt import create_react_agent
+from sqlalchemy import create_engine
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.pool import NullPool
 
 # ReportLab imports available in execution scope for dynamically generated code
 from reportlab.lib.pagesizes import letter
@@ -26,67 +30,108 @@ from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from boilerplate import (
-    building_marker_format_boilerplate,
-    holding_period_boilerplate,
-    javascript_map_boilerplate,
-    marker_boilerplate,
-    school_marker_format_boilerplate,
-    two_bed_holding_period_boilerplate,
-)
-from prefix import SQL_PREFIX
 from tools import setup_tools
 
-# Database credentials
-POSTGRES_USER = os.getenv("PG_USER")
-POSTGRES_PASSWORD = os.getenv("PG_PASSWORD")
-POSTGRES_HOST = os.getenv("PG_HOST", "localhost")
-POSTGRES_PORT = os.getenv("PG_PORT", "5432")
-POSTGRES_DB = os.getenv("PG_DB", "condo_gpt")
-
+logger = logging.getLogger(__name__)
+PREVIEW_MODE = os.getenv("CONDO_PREVIEW") == "1" or os.getenv("VERCEL") == "1"
 GENERATED_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "generated")
+DEMO_TABLES = ["core_condobuilding", "core_condomarket", "core_condosale", "core_condounit"]
+PREVIEW_PROMPT = """You are a condo analytics assistant for the data in a protected Miami Beach preview.
+Use sql_db_schema when you need column names, and sql_db_query to answer questions about the data.
+Sales link to units via condo_unit_id, units link to buildings via building_id, and buildings link
+to markets via market_id. Use approved buildings and exclude blacklisted units and sales.
+For top or bottom N questions, use ORDER BY and LIMIT. The app displays ordered result rows.
+For a chart, query the data and call show_chart with matching labels and numeric values.
+Use the saved conversation to interpret follow-up requests. Describe data gaps and never invent figures.
+This preview supports text, tables, and charts. PDF export, maps, and voice are unavailable.
+"""
 
-db = None
-usable_tables = []
-try:
-    if POSTGRES_USER and POSTGRES_PASSWORD:
-        connection_string = (
-            f"postgresql://{quote_plus(POSTGRES_USER)}:{quote_plus(POSTGRES_PASSWORD)}"
-            f"@{POSTGRES_HOST}:{POSTGRES_PORT}/{POSTGRES_DB}"
-        )
-        db = SQLDatabase.from_uri(connection_string)
-        usable_tables = db.get_usable_table_names()
-except Exception as exc:
-    print(f"Note: Database connection deferred: {exc}")
-
-llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.0) if os.getenv("OPENAI_API_KEY") else None
-
-# Build system prompt with database tables and domain boilerplates
-prefix = SQL_PREFIX.format(
-    table_names=usable_tables,
-    marker_boilerplate=marker_boilerplate,
-    holding_period_boilerplate=holding_period_boilerplate,
-    two_bed_holding_period_boilerplate=two_bed_holding_period_boilerplate,
-    javascript_map_boilerplate=javascript_map_boilerplate,
-    building_marker_format_boilerplate=building_marker_format_boilerplate,
-    school_marker_format_boilerplate=school_marker_format_boilerplate,
-)
-
-system_message = SystemMessage(content=prefix)
-
-# Initialize agent tools and ReAct agent
-tools = []
+agent_lock = Lock()
 agent_executor = None
-try:
-    if db and llm:
-        tools = setup_tools(db, llm)
-        agent_executor = create_react_agent(llm, tools, messages_modifier=system_message)
-except Exception as exc:
-    print(f"Note: Agent initialization deferred: {exc}")
+
+
+def database_url() -> URL | None:
+    if configured_url := os.getenv("DATABASE_URL"):
+        url = make_url(configured_url)
+        if url.drivername == "postgres":
+            url = url.set(drivername="postgresql")
+        if PREVIEW_MODE and url.query.get("sslmode") not in {"require", "verify-ca", "verify-full"}:
+            url = url.update_query_dict({"sslmode": "require"})
+        return url
+    user, password = os.getenv("PG_USER"), os.getenv("PG_PASSWORD")
+    if PREVIEW_MODE or not user or not password:
+        return None
+    return URL.create(
+        "postgresql",
+        username=user,
+        password=password,
+        host=os.getenv("PG_HOST", "localhost"),
+        port=int(os.getenv("PG_PORT", "5432")),
+        database=os.getenv("PG_DB", "condo_gpt"),
+    )
+
+
+@lru_cache(maxsize=1)
+def get_database(url: URL) -> SQLDatabase:
+    engine_options = {"poolclass": NullPool} if PREVIEW_MODE else {"pool_pre_ping": True}
+    engine = create_engine(url, connect_args={"connect_timeout": 5}, **engine_options)
+    try:
+        if PREVIEW_MODE:
+            return SQLDatabase(engine, include_tables=DEMO_TABLES, sample_rows_in_table_info=0, lazy_table_reflection=True)
+        return SQLDatabase(engine)
+    except Exception:
+        engine.dispose()
+        raise
+
+
+def system_prompt(db: SQLDatabase) -> str:
+    if PREVIEW_MODE:
+        return PREVIEW_PROMPT
+    from boilerplate import (
+        building_marker_format_boilerplate,
+        holding_period_boilerplate,
+        javascript_map_boilerplate,
+        marker_boilerplate,
+        school_marker_format_boilerplate,
+        two_bed_holding_period_boilerplate,
+    )
+    from prefix import SQL_PREFIX
+
+    return SQL_PREFIX.format(
+        table_names=db.get_usable_table_names(),
+        marker_boilerplate=marker_boilerplate,
+        holding_period_boilerplate=holding_period_boilerplate,
+        two_bed_holding_period_boilerplate=two_bed_holding_period_boilerplate,
+        javascript_map_boilerplate=javascript_map_boilerplate,
+        building_marker_format_boilerplate=building_marker_format_boilerplate,
+        school_marker_format_boilerplate=school_marker_format_boilerplate,
+    )
+
+
+def get_agent_executor():
+    global agent_executor
+    if agent_executor is not None or not os.getenv("OPENAI_API_KEY"):
+        return agent_executor
+    with agent_lock:
+        if agent_executor is None:
+            try:
+                if (url := database_url()) is None:
+                    return None
+                db = get_database(url)
+                model_options = {"timeout": 12, "max_retries": 0} if PREVIEW_MODE else {}
+                llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.0, **model_options)
+                agent_executor = create_react_agent(
+                    llm, setup_tools(db, llm, preview=PREVIEW_MODE),
+                    state_modifier=SystemMessage(content=system_prompt(db)),
+                )
+            except Exception as exc:
+                logger.warning("Agent initialization failed (%s)", type(exc).__name__)
+    return agent_executor
 
 
 def log_sql_query(sql: str) -> None:
-    print(f"\n[SQL GATEWAY EXECUTE]\n{sql}\n")
+    if not PREVIEW_MODE:
+        print(f"\n[SQL GATEWAY EXECUTE]\n{sql}\n")
 
 
 def _iter_messages(update) -> list:
@@ -269,6 +314,8 @@ def _rewrite_pdf_target(code: str, pdf_path: str) -> str:
 
 
 def execute_generated_pdf(code: str) -> Markup:
+    if PREVIEW_MODE:
+        return process_markdown("PDF export is unavailable in this preview.")
     """Run report code in an isolated namespace. Claim success only if the file exists."""
     if detect_malicious_code(code):
         return Markup(escape("PDF generation was blocked because the code failed the safety scan."))
@@ -546,10 +593,11 @@ def _message_text(msg) -> str:
 
 def process_question(prompted_question: str, conversation_history: list) -> list:
     """Process user query via the LangGraph ReAct agent with dynamic code execution & guardrails."""
-    if agent_executor is None:
+    executor = get_agent_executor()
+    if executor is None:
         return [
             process_markdown(
-                "The assistant is unavailable. Check the database connection and OPENAI_API_KEY, then restart the app."
+                "The assistant is unavailable. Check the database connection and OpenAI configuration."
             )
         ]
 
@@ -572,8 +620,9 @@ Please answer the new question, taking into account the context from the previou
     pieces: list[tuple[str, str | Markup]] = []
     shown_places: list[tuple[str, str, str]] = []
     pending_sql: dict[str, str] = {}
-    for step in agent_executor.stream(
+    for step in executor.stream(
         {"messages": [HumanMessage(content=prompt)]},
+        config={"recursion_limit": 12} if PREVIEW_MODE else None,
         stream_mode="updates",
     ):
         for msg in _iter_messages(step.get("agent") or {}):
