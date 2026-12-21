@@ -29,51 +29,27 @@
         {% endif %}
       </header>
       <main id="workspace">
-        <section class="edition" aria-labelledby="page-title">
-          <figure class="edition-image">
-            <img src="{{ url_for('static', filename='images/sunny-isles.webp') }}"
-              width="1120" height="640" alt="Condo towers on the Sunny Isles Beach waterfront" fetchpriority="high" />
-            <figcaption>
-              Sunny Isles Beach · <a href="https://commons.wikimedia.org/wiki/File:Sunny_Isles_Beach_skyline_from_the_south_cropped.jpg">RustyClark (cropped)</a> · <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>
-            </figcaption>
-          </figure>
-          <div class="edition-title">
-            <h1 id="page-title">Miami condo research</h1>
-            <a href="#building-map" class="edition-map-link" data-explore-miami>Explore Miami in 3D <span aria-hidden="true">↗</span></a>
+        {% set front_page = not result and not error %}
+        {% if front_page %}
+        <section class="explorer" aria-labelledby="page-title">
+          <div class="explorer-intro">
+            <h1 id="page-title">Miami condo<br />explorer</h1>
+            <p>Research recorded sales, compare markets, and find buildings on the map.</p>
+            {% include "question_composer.html" %}
           </div>
+          {% include "city_map.html" %}
         </section>
-        {% if not building_map %}
-        {% include "building_map.html" %}
+        {% else %}
+        <div class="report-header">
+          <h1>Miami condo research</h1>
+          <a href="{{ url_for('index', year=filter_year if filter_year is not none else 'all', market=filter_market.id if filter_market else 'all', _anchor='building-map') }}">Explore Miami in 3D <span aria-hidden="true">↗</span></a>
+        </div>
         {% endif %}
         <div class="workspace">
           <div class="work-area">
-            <section class="composer" aria-label="Ask CondoGPT">
-              <form id="question-form" method="POST" action="#answer-heading">
-                <label for="question-input">Ask about Miami condo sales</label>
-                <div class="input-row">
-                  <textarea id="question-input" name="question" rows="2"
-                    placeholder="Ask about a building, a market, or sale prices…"
-                    {% if preview_mode %}maxlength="1000"{% endif %}
-                    required>{{ submitted_question if error else '' }}</textarea>
-                  <div class="compose-actions">
-                    <span class="hint keyboard-hint">Ctrl or ⌘ + Enter to ask</span>
-                    <button type="submit" class="ask"><span class="ask-label">Run analysis</span> <span aria-hidden="true">→</span></button>
-                  </div>
-                </div>
-              </form>
-              {% if not preview_mode %}
-              <div class="voice-controls">
-                <button type="button" id="voice-talk">Talk</button>
-                <button type="button" id="voice-stop" disabled>Stop</button>
-                <span id="voice-status" aria-live="polite"></span>
-              </div>
-              {% endif %}
-            </section>
-            <div class="waiting" id="query-status" role="status" hidden>
-              <p>Looking up condo sales…</p>
-              <span class="waiting-shape" aria-hidden="true"></span>
-              <span class="waiting-shape" aria-hidden="true"></span>
-            </div>
+            {% if not front_page %}
+            {% include "question_composer.html" %}
+            {% endif %}
             {% if error %}
             <p class="error" role="alert">{{ error }}</p>
             {% endif %}

@@ -1,4 +1,4 @@
-{% set points = building_map.markers if building_map else [] %}
+{% set points = building_map.markers %}
 <details id="building-map" class="building-map{% if not building_map %} city-map{% endif %}">
   <summary>
     <span class="map-summary-title">{{ 'Explore buildings in 3D' if building_map else 'Explore Miami in 3D' }}</span>

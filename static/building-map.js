@@ -1,4 +1,7 @@
 const panel = document.getElementById("building-map");
+const homeMap = panel.hasAttribute("data-home-map");
+const launch = panel.querySelector("[data-load-city]");
+const cityStops = [...panel.querySelectorAll("[data-city-stop]")];
 const container = document.getElementById("building-map-canvas");
 const status = document.getElementById("building-map-status");
 const points = JSON.parse(document.getElementById("building-map-data").textContent);
@@ -10,7 +13,12 @@ const reset = panel.querySelector("[data-map-reset]");
 const scrollToRow = panel.querySelector("[data-map-scroll]");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const version = "6.23.0";
-const city = { center: [-80.135, 25.805], zoom: 13.8 };
+const cityViews = {
+  south: { center: [-80.1338, 25.778], zoom: 14.9 },
+  mid: { center: [-80.1228, 25.8155], zoom: 15.2 },
+  north: { center: [-80.1196, 25.8528], zoom: 15.1 },
+};
+let cityStop = "south";
 const pins = new Map();
 let map, popup, bounds;
 let activeId = null;
@@ -68,13 +76,13 @@ function updateSelection() {
   for (const [id, pin] of pins) {
     pin.setAttribute("aria-pressed", String(id === activeId));
   }
-  scrollToRow.hidden = !rows.some(row => row.dataset.mapId === activeId);
+  if (scrollToRow) scrollToRow.hidden = !rows.some(row => row.dataset.mapId === activeId);
 
   if (!ready) return;
   if (activeId === null) {
     popup.remove();
     if (points.length) map.fitBounds(bounds, { padding: 48, maxZoom: 16.1, ...camera() });
-    else map.easeTo({ ...city, ...camera() });
+    else map.easeTo({ ...cityViews[cityStop], ...camera() });
     status.textContent = points.length ? "Select a pin or a building in the answer." : "Pan, tilt, or zoom to explore the coastline.";
     return;
   }
@@ -97,7 +105,9 @@ async function openMap() {
   }
   if (loading) return;
   loading = true;
+  status.hidden = false;
   status.textContent = "Loading the Miami map…";
+  if (launch) launch.disabled = true;
   container.hidden = false;
   try {
     const [lib] = await Promise.all([
@@ -109,11 +119,12 @@ async function openMap() {
     map = new lib.Map({
       container,
       style: "https://tiles.openfreemap.org/styles/liberty",
-      ...city,
+      ...cityViews[cityStop],
       ...camera(),
       maxPitch: 70,
       renderWorldCopies: false,
       scrollZoom: false,
+      cooperativeGestures: homeMap,
     });
     map.addControl(new lib.NavigationControl({ visualizePitch: true }), "top-right");
     popup = new lib.Popup({ offset: 20, closeOnClick: false, focusAfterOpen: false });
@@ -131,12 +142,19 @@ async function openMap() {
     }
     map.once("load", () => {
       ready = true;
+      if (homeMap) {
+        panel.classList.add("city-map-ready");
+        launch.hidden = true;
+        status.hidden = true;
+        for (const button of cityStops) button.disabled = false;
+      }
       mode.disabled = false;
       reset.disabled = false;
       for (const button of listButtons) button.disabled = false;
       updateSelection();
     });
     map.on("error", () => {
+      status.hidden = false;
       status.textContent = "Some map data could not load. The answer and building list are still available.";
     });
   } catch {
@@ -145,7 +163,8 @@ async function openMap() {
     ready = false;
     pins.clear();
     container.hidden = true;
-    status.textContent = "The 3D map could not load. The answer and building list are still available.";
+    if (launch) launch.disabled = false;
+    status.textContent = homeMap ? "The live map could not load." : "The 3D map could not load. The answer and building list are still available.";
   } finally {
     loading = false;
   }
@@ -172,17 +191,36 @@ mode.addEventListener("click", () => {
   mode.setAttribute("aria-pressed", String(tilted));
   map.easeTo(camera());
 });
+function setCityStop(stop) {
+  cityStop = stop;
+  for (const button of cityStops) {
+    button.setAttribute("aria-pressed", String(button.dataset.cityStop === stop));
+  }
+  updateSelection();
+}
+
 reset.addEventListener("click", () => {
   activeId = null;
-  updateSelection();
+  if (homeMap) setCityStop("south");
+  else updateSelection();
 });
-scrollToRow.addEventListener("click", () => {
+scrollToRow?.addEventListener("click", () => {
   rows.find(row => row.dataset.mapId === activeId)?.querySelector(".table-map-button").focus();
 });
-document.querySelector("[data-explore-miami]").addEventListener("click", () => {
-  panel.open = true;
-});
-panel.addEventListener("toggle", () => {
+
+if (homeMap) {
+  for (const button of cityStops) {
+    button.addEventListener("click", () => setCityStop(button.dataset.cityStop));
+  }
+  launch.hidden = false;
+  launch.addEventListener("click", openMap);
+  const touchFirst = window.matchMedia("(pointer: coarse)").matches;
+  if (!touchFirst && !reducedMotion.matches && !navigator.connection?.saveData) {
+    requestAnimationFrame(() => requestAnimationFrame(openMap));
+  }
+} else {
+  panel.addEventListener("toggle", () => {
+    if (panel.open) openMap();
+  });
   if (panel.open) openMap();
-});
-if (panel.open) openMap();
+}
