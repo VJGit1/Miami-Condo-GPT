@@ -1,0 +1,35 @@
+{% set points = building_map.markers if building_map else [] %}
+<details id="building-map" class="building-map{% if not building_map %} city-map{% endif %}">
+  <summary>
+    <span class="map-summary-title">{{ 'Explore buildings in 3D' if building_map else 'Explore Miami in 3D' }}</span>
+    <span class="map-count">{{ points|length ~ ' located' if building_map else 'Miami Beach' }}</span>
+  </summary>
+  {% if building_map and building_map.unmapped %}
+  <p class="map-note">Locations are unavailable for {{ building_map.unmapped }} {{ 'building entry' if building_map.unmapped == 1 else 'building entries' }} in this answer.</p>
+  {% endif %}
+  <div class="map-actions">
+    <button type="button" data-map-mode aria-pressed="true" disabled>3D view</button>
+    <button type="button" data-map-reset disabled>{{ 'Show all buildings' if points else 'Reset city view' }}</button>
+    <button type="button" data-map-scroll hidden>Go to selected row</button>
+  </div>
+  <div id="building-map-canvas" class="building-map-canvas" aria-label="{{ 'Interactive map of buildings from the answer' if building_map else 'Interactive map of Miami Beach' }}" hidden></div>
+  <p id="building-map-status" class="map-note" role="status"></p>
+  <p class="map-note">Basemap by <a href="https://openfreemap.org/">OpenFreeMap</a>.{% if points %} Pins use building locations from the CondoGPT dataset.{% endif %}</p>
+  {% if points %}
+  <ol class="map-buildings">
+    {% for point in points %}
+    <li>
+      <button type="button" data-map-list-id="{{ point.id }}" aria-pressed="false" disabled>
+        <span class="map-index" aria-hidden="true">{{ loop.index }}</span>
+        <span class="map-address"><strong>{{ point.name }}</strong><small>{{ point.address }}</small></span>
+        {% if point.sales is not none %}
+        <span class="map-sales">{{ '{:,}'.format(point.sales) }} {{ 'sale' if point.sales == 1 else 'sales' }}</span>
+        {% endif %}
+      </button>
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+  <script id="building-map-data" type="application/json">{{ points|tojson }}</script>
+  <script type="module" src="{{ url_for('static', filename='building-map.js') }}"></script>
+</details>

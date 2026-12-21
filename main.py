@@ -13,6 +13,8 @@ load_dotenv()
 import markdown
 import nh3
 import sqlparse
+from dataclasses import replace
+from map_locations import BuildingMap
 from markupsafe import Markup, escape
 
 from langchain_community.utilities.sql_database import SQLDatabase
@@ -49,7 +51,8 @@ Distinguish a successful result with zero rows from a blocked or failed query.
 For top or bottom N questions, use ORDER BY and LIMIT. The app displays ordered result rows.
 For a chart, query the data and call show_chart with matching labels and numeric values.
 Use the saved conversation to interpret follow-up requests. Describe data gaps and never invent figures.
-This preview supports text, tables, and charts. PDF export, maps, and voice are unavailable.
+For building results, alias the building name as Building and include its street Address so the app can map it.
+This preview supports text, tables, charts, and maps for matched buildings. PDF export and voice are unavailable.
 """
 
 agent_lock = Lock()
@@ -520,7 +523,7 @@ def parse_sql_result(tool_text: str, sql: str = "") -> tuple[list[str], list[lis
     return (headers, records) if records and all(len(row) == len(headers) for row in records) else None
 
 
-def render_sql_rows(tool_text: str, sql: str = "") -> Markup | None:
+def render_sql_rows(tool_text: str, sql: str = "", building_map: BuildingMap | None = None) -> Markup | None:
     """Render query rows with their column names."""
     parsed = parse_sql_result(tool_text, sql)
     if not parsed:
@@ -528,9 +531,18 @@ def render_sql_rows(tool_text: str, sql: str = "") -> Markup | None:
     headers, records = parsed
     head = "".join(f"<th>{escape(header)}</th>" for header in headers)
     body = []
-    for record in records:
-        cells = "".join(f"<td>{escape(value)}</td>" for value in record)
-        body.append(f"<tr>{cells}</tr>")
+    for index, record in enumerate(records):
+        marker = building_map.row_ids[index] if building_map and index < len(building_map.row_ids) else None
+        values = [escape(value) for value in record]
+        if marker is not None:
+            column = building_map.label_column
+            label = values[column]
+            values[column] = Markup(
+                '<span data-map-label>{}</span><button type="button" class="table-map-button" hidden>{}</button>'
+            ).format(label, label)
+        cells = "".join(f"<td>{value}</td>" for value in values)
+        row_attr = f' data-map-id="{marker}"' if marker is not None else ""
+        body.append(f"<tr{row_attr}>{cells}</tr>")
     return Markup(f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>")
 
 
@@ -675,9 +687,11 @@ Please answer the new question, taking into account the context from the previou
             elif name == "sql_db_query" and tool_html.strip():
                 call_id = msg.get("tool_call_id") if isinstance(msg, dict) else getattr(msg, "tool_call_id", None)
                 sql = pending_sql.pop(call_id, "")
-                if evidence is not None and sql:
-                    evidence.append(query_evidence(sql, tool_html))
-                rendered = render_sql_rows(tool_html, sql) if _is_ranked_sql(sql) else None
+                details = query_evidence(sql, tool_html) if evidence is not None and sql else None
+                building_map = details.building_map if details else None
+                rendered = render_sql_rows(tool_html, sql, building_map) if _is_ranked_sql(sql) else None
+                if details is not None:
+                    evidence.append(replace(details, has_table=rendered is not None))
                 if rendered is not None:
                     pieces.append(("html", rendered))
             elif name in {"show_map", "show_chart"} and tool_html.strip():

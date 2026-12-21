@@ -22,25 +22,70 @@
   });
 
   const answer = document.querySelector(".result");
-  if (answer && navigator.clipboard) {
+  if (answer) {
     const copy = answer.querySelector(".copy-answer");
-    const status = document.getElementById("copy-status");
-    copy.hidden = false;
-    copy.addEventListener("click", async () => {
-      const blocks = [...answer.querySelectorAll(".result-block")];
-      const content = blocks.map((block) => block.innerText.trim()).filter(Boolean).join("\n\n");
+    const download = answer.querySelector(".download-answer");
+    const status = document.getElementById("answer-status");
+    const announce = (message) => {
       status.hidden = false;
-      if (!content) {
-        status.textContent = "No text to copy from this result.";
-        return;
+      status.textContent = message;
+    };
+
+    function resultText() {
+      const sections = [...answer.querySelectorAll(".result-block, .price-scope, .price-distribution")]
+        .map((block) => block.innerText.trim())
+        .filter(Boolean);
+      const chart = answer.querySelector("canvas[data-labels][data-values]");
+      if (chart) {
+        const labels = JSON.parse(chart.dataset.labels);
+        const values = JSON.parse(chart.dataset.values);
+        if (labels.length) {
+          sections.push(["Chart data", ...labels.map((label, i) => label + "\t" + values[i])].join("\n"));
+        }
       }
+      return sections.join("\n\n");
+    }
+
+    download.hidden = false;
+    download.addEventListener("click", () => {
       try {
-        await navigator.clipboard.writeText(content);
-        status.textContent = "Answer copied.";
+        const content = resultText();
+        if (!content) {
+          announce("There is no text to download from this result.");
+          return;
+        }
+        const title = answer.querySelector("#answer-heading").innerText.trim();
+        const file = new Blob([title, "\n\n", content, "\n"], { type: "text/plain;charset=utf-8" });
+        const href = URL.createObjectURL(file);
+        const link = document.createElement("a");
+        link.href = href;
+        link.download = "condogpt-answer.txt";
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(href), 1000);
+        announce("Download started.");
       } catch {
-        status.textContent = "Copy failed. Select the answer text and copy it.";
+        announce("Download failed. Try copying the answer.");
       }
     });
+
+    if (navigator.clipboard) {
+      copy.hidden = false;
+      copy.addEventListener("click", async () => {
+        try {
+          const content = resultText();
+          if (!content) {
+            announce("There is no text to copy from this result.");
+            return;
+          }
+          await navigator.clipboard.writeText(content);
+          announce("Answer copied.");
+        } catch {
+          announce("Copy failed. Select the answer text and copy it.");
+        }
+      });
+    }
   }
 
   form.addEventListener("submit", (event) => {
