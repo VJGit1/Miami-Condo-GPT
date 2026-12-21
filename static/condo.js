@@ -1,18 +1,19 @@
 (() => {
   const form = document.getElementById("question-form");
+  if (!form) return;
   const input = document.getElementById("question-input");
   const ask = form.querySelector(".ask");
   const askLabel = ask.querySelector(".ask-label");
   const waiting = document.getElementById("query-status");
   const suggestions = document.querySelector(".suggestions");
 
-  for (const example of suggestions.querySelectorAll(".example")) {
+  for (const example of suggestions?.querySelectorAll(".example") ?? []) {
     example.addEventListener("click", () => {
       input.value = example.dataset.question;
       input.focus();
     });
   }
-  suggestions.hidden = false;
+  if (suggestions) suggestions.hidden = false;
 
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {

@@ -1,9 +1,8 @@
-<aside class="research-rail" aria-label="Market data and history">
-  <section class="market-overview" id="market-overview" aria-labelledby="market-overview-heading">
-    <div class="market-heading">
-      <h2 id="market-overview-heading">Market overview</h2>
+<div class="market-content">
+  <section class="market-overview" id="market-overview" aria-label="Market overview">
       {% if coverage %}
-      <form method="get" action="{{ url_for('index', _anchor='market-overview') }}" class="market-filters">
+      <form method="get" action="{{ url_for('index') }}" class="market-filters">
+        <input type="hidden" name="view" value="market" />
         <label for="market-year">Closing year
           <select id="market-year" name="year">
             <option value="all"{% if filter_year is none %} selected{% endif %}>All years</option>
@@ -23,7 +22,6 @@
         <button type="submit" class="filter-submit">Apply filters</button>
       </form>
       {% endif %}
-    </div>
     {% if dashboard %}
     <dl class="market-stats">
       <div class="median-stat">
@@ -52,7 +50,7 @@
     {% endif %}
   </section>
   <details class="database-catalog">
-    <summary>About this database{% if coverage %}<span>{{ "{:,}".format(coverage.sales) }} recorded sales{% if coverage.first_year %} · {{ coverage.first_year }}–{{ coverage.last_year }}{% endif %}</span>{% endif %}</summary>
+    <summary>About this database</summary>
     <div class="coverage-fields">
       <dl>
         <div><dt>Sales{% if coverage %} · {{ "{:,}".format(coverage.sales) }}{% endif %}</dt><dd>Closing dates and transaction prices</dd></div>
@@ -62,19 +60,4 @@
       </dl>
     </div>
   </details>
-  {% if conversation_history %}
-  <section class="conversation-history" aria-labelledby="history-heading">
-    <h2 id="history-heading">Earlier questions</h2>
-    <ol class="history-items">
-      {% for entry in conversation_history|reverse %}
-      <li class="conversation-entry">
-        <details>
-          <summary>{{ entry.question }}</summary>
-          <p class="markdown-content">{{ entry.answer or 'No answer returned.' }}</p>
-        </details>
-      </li>
-      {% endfor %}
-    </ol>
-  </section>
-  {% endif %}
-</aside>
+</div>

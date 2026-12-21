@@ -10,136 +10,52 @@
     <title>CondoGPT | Miami condo sales</title>
   </head>
   <body>
-    <a class="skip-link" href="#question-input">Skip to question</a>
+    {% set requested_view = request.args.get('view') %}
+    {% set view = requested_view if request.method == 'GET' and requested_view in ['map', 'market'] else 'research' %}
+    {% set front_page = view == 'research' and not result and not error %}
+    {% set scope_year = filter_year if filter_year is not none else 'all' %}
+    {% set scope_market = filter_market.id if filter_market else 'all' %}
+    <a class="skip-link" href="#workspace">Skip to content</a>
     <div class="shell">
       <header class="topbar">
-        <div class="brand">
-          <img src="{{ url_for('static', filename='images/logo.webp') }}" alt="" width="40" height="40" />
+        <a class="brand" href="{{ url_for('index') }}">
+          <img src="{{ url_for('static', filename='images/logo.webp') }}" alt="" width="32" height="32" />
           CondoGPT
-        </div>
+        </a>
         <nav class="topbar-nav" aria-label="Workspace">
-          <a href="#question-input">Research</a>
-          <a href="#market-overview">Market data</a>
+          <a href="{{ url_for('index', year=scope_year, market=scope_market) }}"{% if view == 'research' %} aria-current="page"{% endif %}>Research</a>
+          <a href="{{ url_for('index', view='map', year=scope_year, market=scope_market) }}"{% if view == 'map' %} aria-current="page"{% endif %}>3D map</a>
+          <a href="{{ url_for('index', view='market', year=scope_year, market=scope_market) }}"{% if view == 'market' %} aria-current="page"{% endif %}>Market data</a>
         </nav>
-        {% if conversation_history or result %}
-        <form method="POST">
-          <input type="hidden" name="sign_out" value="true" />
-          <button type="submit" class="reset">Clear history</button>
-        </form>
-        {% endif %}
       </header>
-      <main id="workspace">
-        {% set front_page = not result and not error %}
-        {% if front_page %}
-        <section class="atlas" aria-labelledby="page-title">
-          <header class="atlas-heading">
-            <h1 id="page-title">Miami Condo Atlas</h1>
-            {% if coverage and coverage.first_year %}
-            <span>{{ coverage.first_year }}–{{ coverage.last_year }} <span class="atlas-heading-divider">/</span> {{ "{:,}".format(coverage.sales) }} recorded sales</span>
-            {% endif %}
-          </header>
-          <div class="atlas-workspace">
-            <div class="atlas-question">
-              {% include "question_composer.html" %}
-            </div>
-            {% include "city_map.html" %}
-            <div class="atlas-resources">
-              {% include "research_examples.html" %}
-              {% include "research_rail.html" %}
-            </div>
-          </div>
-        </section>
+      <main id="workspace" class="{{ 'map-page' if view == 'map' else 'research-page' }}" tabindex="-1">
+        {% if view == 'map' %}
+        <h1 class="page-title">Explore Miami in 3D</h1>
+        {% include "city_map.html" %}
+        {% elif view == 'market' %}
+        <h1 class="page-title">Market data</h1>
+        {% include "research_rail.html" %}
+        {% elif result %}
+        {% include "answer.html" %}
+        <div class="follow-up">
+          {% include "question_composer.html" %}
+        </div>
+        {% include "history.html" %}
         {% else %}
-        <div class="report-header">
-          <h1>Miami condo research</h1>
-          <a href="{{ url_for('index', year=filter_year if filter_year is not none else 'all', market=filter_market.id if filter_market else 'all', _anchor='building-map') }}">Explore Miami in 3D <span aria-hidden="true">↗</span></a>
-        </div>
-        <div class="workspace">
-          <div class="work-area">
-            {% include "question_composer.html" %}
-            {% if error %}
-            <p class="error" role="alert">{{ error }}</p>
-            {% endif %}
-            {% if result %}
-            <section class="result" aria-labelledby="answer-heading">
-              <div class="answer-heading">
-                <h2 id="answer-heading" tabindex="-1">{{ submitted_question }}</h2>
-              </div>
-              <div class="answer-actions" aria-label="Answer actions">
-                <button type="button" class="download-answer" hidden>Download answer (.txt)</button>
-                <button type="button" class="copy-answer" hidden>Copy answer</button>
-                <a href="{{ url_for('index', year=filter_year if filter_year is not none else 'all', market=filter_market.id if filter_market else 'all', _anchor='question-input') }}">Clear answer</a>
-              </div>
-              <p id="answer-status" class="hint" role="status" hidden></p>
-              {% if price %}
-              <div class="price-answer">
-                {% if price.median is not none %}
-                <p class="result-block price-summary">
-                  The median sale price was <strong>{{ price.median_label }}</strong> across
-                  <strong>{{ "{:,}".format(price.priced_sales) }} recorded {{ 'sale' if price.priced_sales == 1 else 'sales' }}</strong> with prices.
-                  {% if price.sales != price.priced_sales %}
-                  {{ "{:,}".format(price.sales - price.priced_sales) }} {{ 'sale was' if price.sales - price.priced_sales == 1 else 'sales were' }} missing a price.
-                  {% endif %}
-                </p>
-                <p class="price-scope">{{ price_period }}</p>
-                <figure class="price-distribution" aria-labelledby="distribution-heading">
-                  <figcaption>
-                    <h3 id="distribution-heading">Sale price distribution</h3>
-                    <span class="price-legend">Median price band</span>
-                  </figcaption>
-                  <ul>
-                    {% for band in price.chart %}
-                    <li{% if band.median %} class="median-band"{% endif %}>
-                      <span>{{ band.label }}{% if band.median %}<span class="visually-hidden">, median price band</span>{% endif %}</span>
-                      <span class="price-track" aria-hidden="true"><span style="width: {{ band.width }}%"></span></span>
-                      <strong>{{ "{:,}".format(band.sales) }}<span class="visually-hidden"> sales</span></strong>
-                    </li>
-                    {% endfor %}
-                  </ul>
-                </figure>
-                {% else %}
-                <p class="result-block">{{ result[0] }}</p>
-                {% endif %}
-              </div>
-              {% else %}
-              {% for res in result %}
-              <div class="result-block">{{ res }}</div>
-              {% endfor %}
-              {% endif %}
-              {% if building_map %}
-              {% include "building_map.html" %}
-              {% endif %}
-              <details class="query-evidence">
-                <summary>{{ 'How this was calculated' if price else 'Data behind this answer' }}</summary>
-                {% for query in evidence %}
-                <details{% if evidence|length == 1 %} open{% endif %}>
-                  <summary>
-                    <span>Query {{ loop.index }} <span class="evidence-divider" aria-hidden="true">·</span>
-                    {% if price %}Approved sales and closing dates
-                    {% elif query.row_count is none %}No result available
-                    {% elif query.row_count == 1 %}1 row returned
-                    {% else %}{{ "{:,}".format(query.row_count) }} rows returned{% endif %}</span>
-                  </summary>
-                  {% if query.filters %}
-                  <ul>{% for filter in query.filters %}<li>{{ filter }}</li>{% endfor %}</ul>
-                  {% else %}
-                  <p>No WHERE filters. See SQL for joins and other conditions.</p>
-                  {% endif %}
-                  <details class="evidence-sql">
-                    <summary>View SQL</summary>
-                    <pre><code>{{ query.sql }}</code></pre>
-                  </details>
-                </details>
-                {% else %}
-                <p>No database query was run for this response.</p>
-                {% endfor %}
-              </details>
-            </section>
-            {% endif %}
-            {% include "research_examples.html" %}
-          </div>
-          {% include "research_rail.html" %}
-        </div>
+        <header class="research-intro">
+          <h1 class="page-title">Miami condo sales</h1>
+          {% if coverage and coverage.first_year %}
+          <p>{{ "{:,}".format(coverage.sales) }} recorded sales from {{ coverage.first_year }}–{{ coverage.last_year }}</p>
+          {% endif %}
+        </header>
+        {% if error %}
+        <p class="error" role="alert">{{ error }}</p>
+        {% endif %}
+        {% include "question_composer.html" %}
+        {% if front_page %}
+        {% include "research_examples.html" %}
+        {% endif %}
+        {% include "history.html" %}
         {% endif %}
       </main>
     </div>
@@ -214,7 +130,7 @@
         initMap();
       </script>
       {% endif %}
-    {% if not preview_mode %}
+    {% if not preview_mode and view == 'research' %}
     <script>
       (function () {
         var VOICE_KEY = "condo_voice";

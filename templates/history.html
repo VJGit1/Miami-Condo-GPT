@@ -1,0 +1,24 @@
+{% if conversation_history or result %}
+<section class="conversation-history" aria-label="Question history">
+  <div class="history-heading">
+    {% if conversation_history %}<h2>Earlier questions</h2>{% endif %}
+    <form method="post" action="{{ url_for('index', year=scope_year, market=scope_market) }}">
+      <input type="hidden" name="sign_out" value="true" />
+      <button type="submit" class="reset">Clear history</button>
+    </form>
+  </div>
+  {% if conversation_history %}
+  <ol class="history-items">
+    {% for entry in conversation_history|reverse %}
+    <li class="conversation-entry">
+      <details>
+        <summary>{{ entry.question }}</summary>
+        <p class="markdown-content">{{ entry.answer or 'No answer returned.' }}</p>
+      </details>
+    </li>
+    {% endfor %}
+  </ol>
+
+  {% endif %}
+</section>
+{% endif %}

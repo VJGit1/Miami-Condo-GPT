@@ -1,0 +1,74 @@
+<section class="result" aria-labelledby="answer-heading">
+  <div class="answer-heading">
+    <h1 id="answer-heading" tabindex="-1">{{ submitted_question }}</h1>
+  </div>
+  {% if price %}
+  <div class="price-answer">
+    {% if price.median is not none %}
+    <p class="result-block price-summary">
+      The median sale price was <strong>{{ price.median_label }}</strong> across
+      <strong>{{ "{:,}".format(price.priced_sales) }} recorded {{ 'sale' if price.priced_sales == 1 else 'sales' }}</strong> with prices.
+      {% if price.sales != price.priced_sales %}
+      {{ "{:,}".format(price.sales - price.priced_sales) }} {{ 'sale was' if price.sales - price.priced_sales == 1 else 'sales were' }} missing a price.
+      {% endif %}
+    </p>
+    <p class="price-scope">{{ price_period }}</p>
+    <figure class="price-distribution" aria-labelledby="distribution-heading">
+      <figcaption>
+        <h3 id="distribution-heading">Sale price distribution</h3>
+        <span class="price-legend">Median price band</span>
+      </figcaption>
+      <ul>
+        {% for band in price.chart %}
+        <li{% if band.median %} class="median-band"{% endif %}>
+          <span>{{ band.label }}{% if band.median %}<span class="visually-hidden">, median price band</span>{% endif %}</span>
+          <span class="price-track" aria-hidden="true"><span style="width: {{ band.width }}%"></span></span>
+          <strong>{{ "{:,}".format(band.sales) }}<span class="visually-hidden"> sales</span></strong>
+        </li>
+        {% endfor %}
+      </ul>
+    </figure>
+    {% else %}
+    <p class="result-block">{{ result[0] }}</p>
+    {% endif %}
+  </div>
+  {% else %}
+  {% for res in result %}
+  <div class="result-block">{{ res }}</div>
+  {% endfor %}
+  {% endif %}
+  {% if building_map %}
+  {% include "building_map.html" %}
+  {% endif %}
+  <div class="answer-actions" role="group" aria-label="Answer actions">
+    <button type="button" class="download-answer" hidden>Download answer (.txt)</button>
+    <button type="button" class="copy-answer" hidden>Copy answer</button>
+    <a href="{{ url_for('index', year=filter_year if filter_year is not none else 'all', market=filter_market.id if filter_market else 'all', _anchor='question-input') }}">Clear answer</a>
+  </div>
+  <p id="answer-status" class="hint" role="status" hidden></p>
+  <details class="query-evidence">
+    <summary>{{ 'How this was calculated' if price else 'Data behind this answer' }}</summary>
+    {% for query in evidence %}
+    <details{% if evidence|length == 1 %} open{% endif %}>
+      <summary>
+        <span>Query {{ loop.index }} <span class="evidence-divider" aria-hidden="true">·</span>
+        {% if price %}Approved sales and closing dates
+        {% elif query.row_count is none %}No result available
+        {% elif query.row_count == 1 %}1 row returned
+        {% else %}{{ "{:,}".format(query.row_count) }} rows returned{% endif %}</span>
+      </summary>
+      {% if query.filters %}
+      <ul>{% for filter in query.filters %}<li>{{ filter }}</li>{% endfor %}</ul>
+      {% else %}
+      <p>No WHERE filters. See SQL for joins and other conditions.</p>
+      {% endif %}
+      <details class="evidence-sql">
+        <summary>View SQL</summary>
+        <pre><code>{{ query.sql }}</code></pre>
+      </details>
+    </details>
+    {% else %}
+    <p>No database query was run for this response.</p>
+    {% endfor %}
+  </details>
+</section>

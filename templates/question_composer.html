@@ -1,14 +1,13 @@
 <section class="composer" aria-label="Ask CondoGPT">
-  <form id="question-form" method="POST" action="#answer-heading">
-    <label for="question-input">{{ "Ask about condo sales" if front_page else "Ask about Miami condo sales" }}</label>
+  <form id="question-form" method="POST" action="{{ url_for('index', year=scope_year, market=scope_market, _anchor='answer-heading') }}">
+    <label for="question-input"{% if front_page %} class="visually-hidden"{% endif %}>{{ "Ask a follow-up" if result else "Your question" }}</label>
     <div class="input-row">
       <textarea id="question-input" name="question" rows="2"
-        placeholder="{{ 'Which condos sold near Collins Avenue?' if front_page else 'Ask about a building, a market, or sale prices…' }}"
+        placeholder="Ask about a building, market, or sale price…"
         {% if preview_mode %}maxlength="1000"{% endif %}
         required>{{ submitted_question if error else '' }}</textarea>
       <div class="compose-actions">
-        <span class="hint keyboard-hint">Ctrl or ⌘ + Enter to ask</span>
-        <button type="submit" class="ask"><span class="ask-label">Run analysis</span> <span aria-hidden="true">→</span></button>
+        <button type="submit" class="ask"><span class="ask-label">Run analysis</span></button>
       </div>
     </div>
   </form>
@@ -22,6 +21,4 @@
 </section>
 <div class="waiting" id="query-status" role="status" hidden>
   <p>Looking up condo sales…</p>
-  <span class="waiting-shape" aria-hidden="true"></span>
-  <span class="waiting-shape" aria-hidden="true"></span>
 </div>
