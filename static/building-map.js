@@ -44,6 +44,28 @@ function camera() {
   return { pitch: tilted ? 55 : 0, bearing: tilted ? -18 : 0, duration: reducedMotion.matches ? 0 : 550 };
 }
 
+function styleAtlas() {
+  const colors = {
+    background: ["background-color", "#edf1e9"],
+    water: ["fill-color", "#94b8c6"],
+    landcover_sand: ["fill-color", "#e4d6b7"],
+    landuse_residential: ["fill-color", "#e1e7de"],
+    park: ["fill-color", "#c5d4be"],
+    building: ["fill-color", "#9eaeac"],
+    "building-3d": ["fill-extrusion-color", "#8faaa8"],
+  };
+  for (const layer of map.getStyle().layers) {
+    const paint = colors[layer.id];
+    if (paint) map.setPaintProperty(layer.id, ...paint);
+    if (layer.type === "line" && layer.id.startsWith("road_") && !layer.id.includes("rail")) {
+      map.setPaintProperty(layer.id, "line-color", layer.id.endsWith("casing") ? "#c3cfcb" : "#f7f5ea");
+    }
+    if (layer.type === "symbol" && /^(poi_|highway-(name-(minor|path)|shield)|road_(shield|one_way))/.test(layer.id)) {
+      map.setLayoutProperty(layer.id, "visibility", "none");
+    }
+  }
+}
+
 function coordinates(point) {
   return [point.longitude, point.latitude];
 }
@@ -126,6 +148,7 @@ async function openMap() {
       scrollZoom: false,
       cooperativeGestures: homeMap,
     });
+    if (homeMap) map.once("style.load", styleAtlas);
     map.addControl(new lib.NavigationControl({ visualizePitch: true }), "top-right");
     popup = new lib.Popup({ offset: 20, closeOnClick: false, focusAfterOpen: false });
 

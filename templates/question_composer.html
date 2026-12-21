@@ -1,9 +1,9 @@
 <section class="composer" aria-label="Ask CondoGPT">
   <form id="question-form" method="POST" action="#answer-heading">
-    <label for="question-input">{{ "Ask about a building or market" if front_page else "Ask about Miami condo sales" }}</label>
+    <label for="question-input">{{ "Ask about condo sales" if front_page else "Ask about Miami condo sales" }}</label>
     <div class="input-row">
       <textarea id="question-input" name="question" rows="2"
-        placeholder="Ask about a building, a market, or sale prices…"
+        placeholder="{{ 'Which condos sold near Collins Avenue?' if front_page else 'Ask about a building, a market, or sale prices…' }}"
         {% if preview_mode %}maxlength="1000"{% endif %}
         required>{{ submitted_question if error else '' }}</textarea>
       <div class="compose-actions">

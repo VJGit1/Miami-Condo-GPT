@@ -1,7 +1,18 @@
 <section id="building-map" class="city-stage" data-home-map aria-labelledby="city-map-heading">
   <header class="city-stage-header">
-    <h2 id="city-map-heading">Explore Miami in 3D</h2>
+    <h2 id="city-map-heading">Miami Beach</h2>
     <button type="button" class="city-map-launch" data-load-city hidden>Load map</button>
+    <div class="city-stage-tools">
+      <div class="city-stops" role="group" aria-label="Miami Beach neighborhoods">
+        <button type="button" data-city-stop="south" aria-pressed="true" disabled>South Beach</button>
+        <button type="button" data-city-stop="mid" aria-pressed="false" disabled>Mid-Beach</button>
+        <button type="button" data-city-stop="north" aria-pressed="false" disabled>North Beach</button>
+      </div>
+      <div class="map-actions" role="group" aria-label="Map view">
+        <button type="button" data-map-mode aria-pressed="true" disabled>3D view</button>
+        <button type="button" data-map-reset disabled>Reset view</button>
+      </div>
+    </div>
   </header>
   <div class="city-stage-viewport">
     <figure class="city-stage-poster">
@@ -10,17 +21,6 @@
       <figcaption>Sunny Isles Beach · <a href="https://commons.wikimedia.org/wiki/File:Sunny_Isles_Beach_skyline_from_the_south_cropped.jpg">RustyClark (cropped)</a> · <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a></figcaption>
     </figure>
     <div id="building-map-canvas" class="building-map-canvas" aria-label="Interactive map of Miami Beach" hidden></div>
-  </div>
-  <div class="city-stage-tools">
-    <div class="city-stops" role="group" aria-label="Miami Beach neighborhoods">
-      <button type="button" data-city-stop="south" aria-pressed="true" disabled>South Beach</button>
-      <button type="button" data-city-stop="mid" aria-pressed="false" disabled>Mid-Beach</button>
-      <button type="button" data-city-stop="north" aria-pressed="false" disabled>North Beach</button>
-    </div>
-    <div class="map-actions" role="group" aria-label="Map view">
-      <button type="button" data-map-mode aria-pressed="true" disabled>3D view</button>
-      <button type="button" data-map-reset disabled>Reset view</button>
-    </div>
   </div>
   <p id="building-map-status" class="map-note" role="status" hidden></p>
   <script id="building-map-data" type="application/json">[]</script>
