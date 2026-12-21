@@ -22,6 +22,7 @@ class QueryEvidence:
     row_count: int | None
     filters: tuple[str, ...]
     building_map: BuildingMap | None = None
+    has_table: bool = False
 
 
 _COLLINS_RANKING = re.compile(
@@ -163,6 +164,7 @@ LIMIT 5
         raise ResearchQueryError("The Collins Avenue query failed. Try the question again.")
     return output, replace(
         evidence,
+        has_table=True,
         filters=(f"Closing dates in {year}", "Collins Avenue or Collins Ave in the building address",
          "Approved buildings only", "Flagged units and sales excluded",
          "Miami-Dade market excluded", "Top 5 buildings by sale count"),

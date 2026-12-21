@@ -11,6 +11,7 @@ from flask import Flask, abort, jsonify, render_template, request, send_from_dir
 from langgraph.errors import GraphRecursionError
 from openai import OpenAIError
 
+from map_locations import answer_building_map
 from main import GENERATED_DIR, PREVIEW_MODE, database_url, get_agent_executor, get_database, process_markdown, process_question, render_sql_rows
 from research import (
     ResearchQueryError, collins_ranking, collins_ranking_year, database_coverage, market_snapshot, median_price_year,
@@ -162,7 +163,7 @@ def run_research(question, history, evidence):
             app.logger.warning("Collins Avenue analysis failed (%s)", type(exc).__name__)
             raise ResearchQueryError("The condo database could not complete the lookup. Try again.") from exc
         evidence.append(details)
-        result = render_sql_rows(output)
+        result = render_sql_rows(output, building_map=details.building_map)
         return [result] if result else [process_markdown("No qualifying sales matched those filters.")]
 
     if get_agent_executor() is None:
@@ -269,7 +270,7 @@ def index():
                 app.logger.warning("Assistant request failed (%s)", type(exc).__name__)
                 error, status = "The assistant could not complete the request. Try a shorter question.", 502
 
-    building_map = next((query.building_map for query in reversed(evidence) if query.building_map), None)
+    building_map = answer_building_map(evidence) if result else None
     browser_key = None if PREVIEW_MODE else os.getenv("GMAPS_BROWSER_API_KEY")
     return render_template(
         "index.html",

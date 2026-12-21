@@ -217,3 +217,34 @@ pre { overflow: auto; padding: 10px; background: var(--wash); }
 @media (prefers-reduced-motion: reduce) {
   .waiting-shape { animation: none; }
 }
+.edition-title { display: grid; justify-items: start; gap: 12px; }
+.edition-map-link {
+  padding: 7px 10px;
+  border: 1px solid #c3d9d6;
+  border-radius: 4px;
+  background: #0c282ac9;
+  color: white;
+  font-size: .8125rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.edition-map-link:hover { background: #214d4c; }
+.edition-map-link:focus-visible { outline-color: white; }
+.city-map { margin-top: 12px; }
+.city-map .building-map-canvas { height: clamp(300px, 48vw, 500px); }
+.building-map { scroll-margin-block-start: 16px; }
+tr[data-map-id]:has(.table-map-button:not([hidden])) { cursor: pointer; }
+tr[data-map-id]:has(.table-map-button:not([hidden])):hover,
+.map-row-selected, .map-buildings button[aria-pressed="true"] { background: #dcece5; }
+.map-row-selected td:first-child { box-shadow: inset 3px 0 var(--accent); }
+.table-map-button {
+  border: 0;
+  padding: 0;
+  text-align: left;
+  background: transparent;
+  color: var(--accent-dark);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.building-pin[aria-pressed="true"] { z-index: 1; background: #8b411f; box-shadow: 0 0 0 3px #f3c087; }

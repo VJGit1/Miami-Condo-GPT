@@ -2,6 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 
+from main import render_sql_rows
 from research import collins_ranking, collins_ranking_year, market_snapshot, median_price_year, query_evidence
 from sql_gateway import ValidationResult
 
@@ -44,6 +45,7 @@ class ResearchTest(unittest.TestCase):
         self.assertEqual(len(evidence.building_map.markers), 1)
         marker = evidence.building_map.markers[0]
         self.assertEqual(marker.sales, 31)
+        self.assertEqual(evidence.building_map.row_ids, (marker.id, None, None))
         self.assertTrue(25 < marker.latitude < 26 and -81 < marker.longitude < -80)
 
     def test_aggregate_result_has_no_map(self):
@@ -69,3 +71,16 @@ class ResearchTest(unittest.TestCase):
         self.assertEqual(sum(band["sales"] for band in snapshot.chart), snapshot.priced_sales)
         self.assertTrue(snapshot.chart[1]["median"])
         self.assertIn("Market: Miami Beach", evidence.filters)
+
+    def test_map_links_ranked_rows_by_verified_location(self):
+        rows = json.dumps({"columns": ["Sales", "Building", "Address"], "rows": [
+            [31, "Roney Palace", "2301 Collins Avenue"],
+            [14, "Unknown", "123 Imaginary Ave"],
+        ]})
+        details = query_evidence("SELECT id FROM core_condobuilding", rows)
+        (marker,) = details.building_map.markers
+        rendered = str(render_sql_rows(rows, building_map=details.building_map))
+        self.assertEqual(rendered.count("data-map-id"), 1)
+        self.assertIn(f'<tr data-map-id="{marker.id}"><td>31</td>', rendered)
+        self.assertIn('class="table-map-button" hidden>Roney Palace</button>', rendered)
+        self.assertIn("<tr><td>14</td><td>Unknown</td>", rendered)
