@@ -7,7 +7,6 @@ env/
 
 # Secrets — never commit
 .env
-.env.example
 .env.*
 !.env.example
 set-env.ps1
@@ -45,8 +44,6 @@ generated/
 *.sqlite
 *.db
 
-# Cursor / local assets (optional screenshots)
+# Local assets and agent tooling
 assets/
-
-# To exclude the sample DB and link to the upstream repo instead, uncomment:
-sample_db.sql
+.archify/

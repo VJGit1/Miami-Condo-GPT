@@ -1,4 +1,4 @@
--- Run as the owner of a fresh hosted database after creating the condo_preview login.
+-- Run as the owner of a fresh hosted database, then apply public-analytics.sql.
 BEGIN;
 
 CREATE TABLE public.core_condomarket (
@@ -34,8 +34,5 @@ CREATE TABLE public.core_condosale (
 );
 
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-GRANT USAGE ON SCHEMA public TO condo_preview;
-GRANT SELECT ON public.core_condomarket, public.core_condobuilding,
-    public.core_condounit, public.core_condosale TO condo_preview;
 
 COMMIT;

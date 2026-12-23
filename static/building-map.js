@@ -179,7 +179,7 @@ reset.addEventListener("click", () => {
 scrollToRow.addEventListener("click", () => {
   rows.find(row => row.dataset.mapId === activeId)?.querySelector(".table-map-button").focus();
 });
-document.querySelector("[data-explore-miami]").addEventListener("click", () => {
+document.querySelector("[data-explore-miami]")?.addEventListener("click", () => {
   panel.open = true;
 });
 panel.addEventListener("toggle", () => {

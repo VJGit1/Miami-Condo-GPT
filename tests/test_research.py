@@ -1,9 +1,12 @@
 import json
 import unittest
+from datetime import date
 from unittest.mock import patch
 
+from pydantic import ValidationError
+
 from main import render_sql_rows
-from research import collins_ranking, collins_ranking_year, market_snapshot, median_price_year, query_evidence
+from research import PublicResearchRequest, collins_ranking, collins_ranking_year, public_research, query_evidence
 from sql_gateway import ValidationResult
 
 
@@ -25,7 +28,7 @@ class ResearchTest(unittest.TestCase):
         rows = '{"columns":["Building","Sales"],"rows":[["Roney Palace",31]]}'
         with patch("research.safe_run", return_value=(rows, ValidationResult(ok=True, sql="SELECT 1"))) as query:
             _, details = collins_ranking(None, 2023)
-        self.assertIn("b.address ~*", query.call_args.args[1])
+        self.assertIn("address ~*", query.call_args.args[1])
         self.assertEqual(details.row_count, 1)
         self.assertIn("Closing dates in 2023", details.filters)
 
@@ -52,26 +55,6 @@ class ResearchTest(unittest.TestCase):
         evidence = query_evidence("SELECT COUNT(*) FROM core_condosale", '{"columns":["Sales"],"rows":[[31698]]}')
         self.assertIsNone(evidence.building_map)
 
-    def test_median_lookup_only_matches_unqualified_questions(self):
-        self.assertEqual(median_price_year("What was the median condo sale price in 2023?"), 2023)
-        self.assertIsNone(median_price_year("What was the median condo sale price in 2023 in Brickell?"))
-        self.assertIsNone(median_price_year("What was the median condo sale price in 2023 for two bedrooms?"))
-
-    def test_market_price_bands_share_the_aggregate_filters(self):
-        columns = ["sales", "buildings", "priced_sales", "median", *[f"band_{i}" for i in range(5)]]
-        payload = json.dumps({"columns": columns, "rows": [[7, 3, 5, 950000.5, 1, 2, 1, 0, 1]]})
-        with patch("research.safe_run", return_value=(payload, ValidationResult(ok=True, sql="SELECT 1"))) as query:
-            snapshot, evidence = market_snapshot(None, 2023, 8, "Miami Beach")
-
-        sql = query.call_args.args[1]
-        self.assertIn("s.closing_date >= DATE '2023-01-01'", sql)
-        self.assertIn("b.market_id = 8", sql)
-        self.assertEqual(snapshot.median_label, "$950,000.50")
-        self.assertEqual(snapshot.sales, 7)
-        self.assertEqual(sum(band["sales"] for band in snapshot.chart), snapshot.priced_sales)
-        self.assertTrue(snapshot.chart[1]["median"])
-        self.assertIn("Market: Miami Beach", evidence.filters)
-
     def test_map_links_ranked_rows_by_verified_location(self):
         rows = json.dumps({"columns": ["Sales", "Building", "Address"], "rows": [
             [31, "Roney Palace", "2301 Collins Avenue"],
@@ -84,3 +67,28 @@ class ResearchTest(unittest.TestCase):
         self.assertIn(f'<tr data-map-id="{marker.id}"><td>31</td>', rendered)
         self.assertIn('class="table-map-button" hidden>Roney Palace</button>', rendered)
         self.assertIn("<tr><td>14</td><td>Unknown</td>", rendered)
+
+    def test_public_query_binds_filters_and_applies_record_visibility(self):
+        lookup = PublicResearchRequest(metric="sales_count", building="Harbor Point", start_year=2023)
+        with patch("research.safe_run", return_value=(
+            '{"columns":["Sale count"],"rows":[[3]]}', ValidationResult(ok=True, sql=""),
+        )) as run:
+            public_research(None, lookup)
+        sql = run.call_args.args[1]
+        self.assertIn("FROM condo_public.eligible_sales", sql)
+        self.assertIn(":building", sql)
+        self.assertNotIn("Harbor Point", sql)
+        self.assertEqual(run.call_args.kwargs["parameters"], {"building": "Harbor Point", "start_date": date(2023, 1, 1)})
+
+    def test_public_building_ranking_carries_map_locations(self):
+        lookup = PublicResearchRequest(metric="sales_count", group_by="building", street="Collins Avenue")
+        rows = '{"columns":["Building","Address","Sale count"],"rows":[["Roney Palace","2301 Collins Avenue",31]]}'
+        with patch("research.safe_run", return_value=(rows, ValidationResult(ok=True, sql=""))):
+            _, details = public_research(None, lookup)
+        self.assertTrue(details.has_table)
+        self.assertEqual(details.building_map.markers[0].name, "Roney Palace")
+        self.assertIn("Collins Avenue or Collins Ave in the building address", details.filters)
+
+    def test_public_request_schema_rejects_unsanctioned_fields(self):
+        with self.assertRaises(ValidationError):
+            PublicResearchRequest.model_validate({"metric": "sales_count", "table": "core_condounit"})

@@ -14,6 +14,12 @@
   }
   suggestions.hidden = false;
 
+  for (const link of document.querySelectorAll("[data-open-details]")) {
+    link.addEventListener("click", () => {
+      document.querySelector(link.hash).open = true;
+    });
+  }
+
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
@@ -22,6 +28,7 @@
   });
 
   const answer = document.querySelector(".result");
+  if (answer) document.getElementById("answer-heading").focus();
   if (answer) {
     const copy = answer.querySelector(".copy-answer");
     const download = answer.querySelector(".download-answer");
@@ -32,7 +39,7 @@
     };
 
     function resultText() {
-      const sections = [...answer.querySelectorAll(".result-block, .price-scope, .price-distribution")]
+      const sections = [...answer.querySelectorAll(".result-block")]
         .map((block) => block.innerText.trim())
         .filter(Boolean);
       const chart = answer.querySelector("canvas[data-labels][data-values]");

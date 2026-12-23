@@ -5,8 +5,8 @@ from unittest.mock import Mock, patch
 
 import main
 import server
-from research import MarketSnapshot, QueryEvidence
-from tools import SafeSQLQueryTool, setup_tools
+from research import PublicResearchRequest, QueryEvidence
+from tools import setup_tools
 
 
 class TestPreview(unittest.TestCase):
@@ -19,9 +19,10 @@ class TestPreview(unittest.TestCase):
             self.assertEqual(main.database_url().query["sslmode"], "require")
 
     def test_preview_turns_off_optional_tools_and_routes(self):
-        with patch("tools._sql_tools", return_value=[SafeSQLQueryTool()]), patch("tools._proper_noun_tool") as embeddings:
+        with patch("tools._sql_tools") as sql_tools, patch("tools._proper_noun_tool") as embeddings:
             tools = setup_tools(None, None, preview=True)
-            self.assertEqual([tool.name for tool in tools], ["sql_db_query", "show_chart"])
+            self.assertEqual(tools, [])
+            sql_tools.assert_not_called()
             embeddings.assert_not_called()
 
         with patch.object(server, "PREVIEW_MODE", True), patch.object(main, "PREVIEW_MODE", True):
@@ -30,7 +31,36 @@ class TestPreview(unittest.TestCase):
                 self.assertEqual(client.post("/voice/transcribe").status_code, 404)
                 self.assertEqual(client.post("/voice/speak").status_code, 404)
                 self.assertEqual(client.get("/downloads/" + "0" * 32 + ".pdf").status_code, 404)
-            self.assertIn("PDF export is unavailable", main.execute_generated_pdf("print('hello')"))
+
+    def test_public_post_runs_the_approved_lookup_without_a_sign_in(self):
+        lookup = PublicResearchRequest(metric="sales_count", group_by="year", chart=True)
+        output = '{"columns":["Year","Sale count"],"rows":[[2025,12]]}'
+        details = QueryEvidence("SELECT COUNT(*)", 1, ("Approved buildings only",))
+        with (
+            patch.object(server, "PREVIEW_MODE", True),
+            patch.dict(server.app.config, SECRET_KEY="test"),
+            patch("server.classify_public_question", return_value=lookup),
+            patch("server.database_url", return_value="db"),
+            patch("server.get_database"),
+            patch("server.public_research", return_value=(output, details)) as research,
+            patch("server.get_agent_executor") as agent,
+            patch("server.overview", return_value=None),
+        ):
+            response = server.app.test_client().post("/", data={"question": "Can you graph sales by year?"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'id="salesChart"', response.data)
+        self.assertIn(b"Approved buildings only", response.data)
+        self.assertIs(research.call_args.args[1], lookup)
+        agent.assert_not_called()
+
+    def test_public_unsupported_classification_never_runs_a_lookup(self):
+        with (
+            patch("server.classify_public_question", return_value=PublicResearchRequest(metric="unsupported")),
+            patch("server.get_database") as database,
+        ):
+            result = server.run_public_research("An unsupported request", [], [])
+        self.assertIn("Try asking for sale counts", result[0])
+        database.assert_not_called()
 
     def test_health_distinguishes_missing_configuration_from_ready(self):
         with patch.dict(server.app.config, SECRET_KEY=None), patch("server.database_url", return_value=None), patch.dict(
@@ -49,21 +79,3 @@ class TestPreview(unittest.TestCase):
         self.assertEqual(response.json["checks"]["openai"], "configured")
         db.run.assert_called_once_with("SELECT 1")
 
-    def test_market_breakdown_uses_the_dashboard_selection(self):
-        market = {"id": 8, "name": "Miami Beach"}
-        coverage = {
-            "years": [2024, 2023], "market_options": [market],
-            "sales": 5, "buildings": 2, "units": 3, "markets": 1, "first_year": 2023, "last_year": 2024,
-        }
-        snapshot = MarketSnapshot(5, 2, 4, Decimal("970000"), (1, 2, 1, 0, 0))
-        details = QueryEvidence("SELECT 1", 1, ("Market: Miami Beach",))
-        with patch.dict(server.app.config, SECRET_KEY="test"), patch(
-            "server.overview", return_value=coverage,
-        ), patch("server.load_market_snapshot", return_value=(snapshot, details)) as load:
-            response = server.app.test_client().post("/?year=2023&market=8", data={"market_price": "1"})
-        load.assert_called_once_with(2023, market)
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"$970,000", response.data)
-        self.assertIn(b"4 recorded sales", response.data)
-        self.assertIn(b"1 sale was missing a price", response.data)
-        self.assertIn(b"Sale price distribution", response.data)

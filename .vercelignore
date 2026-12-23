@@ -4,8 +4,7 @@
 sample_db.sql
 prefix.py
 boilerplate.py
-examples.py
-sandbox.py
+docs/
 generated/
 deploy/
 tests/

@@ -78,7 +78,7 @@ IMPORTANT: If a prompt is generic such as "find the closest school to each build
 If previous prompts have generated a table of buildings, and you are prompted to find schools for each building. Use the google_places tool to find schools near each building with the building address. Do not use the SQL tool to find schools. 
 
 
-When asked to generate a pdf report, provide the code necessary to produce the pdf report with python and reportlab. Do not include any additional text, explanations, or descriptions.
+When asked to generate a pdf report, call the create_pdf_report tool with a title, a few short summary paragraphs, and the table columns and rows from your query results. Never write code for the report.
 
 For a map marker, follow this rule:
 

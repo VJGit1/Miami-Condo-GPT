@@ -3,9 +3,11 @@
 import json
 import re
 from dataclasses import dataclass, replace
-from decimal import Decimal, InvalidOperation
+from datetime import date
+from typing import Annotated, Literal
 
 import sqlparse
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlparse.sql import TokenList, Where
 
 from map_locations import BuildingMap, match_buildings
@@ -31,109 +33,89 @@ _COLLINS_RANKING = re.compile(
     re.IGNORECASE,
 )
 
-_MEDIAN_PRICE = re.compile(
-    r"(?:what (?:was|is) (?:the )?)?median (?:condo )?sale price in (?P<year>(?:19|20)[0-9]{2})[?.]?",
-    re.IGNORECASE,
-)
+_COVERAGE_SQL = "SELECT buildings, units, markets, sales, first_year, last_year FROM condo_public.coverage"
 
-# Fixed price bands make distributions comparable across years and markets.
-_PRICE_EDGES = (500_000, 1_000_000, 2_000_000, 5_000_000)
-_PRICE_LABELS = ("Under $500k", "$500k to <$1M", "$1M to <$2M", "$2M to <$5M", "$5M and up")
+Year = Annotated[int, Field(strict=True, ge=1900, le=2100)]
+Location = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
-@dataclass(frozen=True)
-class MarketSnapshot:
-    sales: int
-    buildings: int
-    priced_sales: int
-    median: Decimal | None
-    bands: tuple[int, ...]
+class PublicResearchRequest(BaseModel):
+    """Select a supported condo sales aggregate and filters, or mark a request unsupported."""
 
-    @property
-    def median_label(self) -> str | None:
-        if self.median is None:
-            return None
-        cents = self.median.quantize(Decimal("0.01"))
-        return f"${cents:,.0f}" if cents == cents.to_integral_value() else f"${cents:,.2f}"
+    model_config = ConfigDict(extra="forbid")
 
-    @property
-    def chart(self) -> list[dict]:
-        peak = max(self.bands, default=0) or 1
-        median_band = sum(self.median >= edge for edge in _PRICE_EDGES) if self.median is not None else -1
-        return [
-            {"label": label, "sales": count, "width": round(100 * count / peak, 2), "median": i == median_band}
-            for i, (label, count) in enumerate(zip(_PRICE_LABELS, self.bands, strict=True))
-        ]
+    metric: Literal["sales_count", "median_sale_price", "average_sale_price", "unsupported"]
+    group_by: Literal["overall", "year", "building"] = "overall"
+    start_year: Year | None = None
+    end_year: Year | None = None
+    building: Location | None = None
+    street: Location | None = None
+    chart: bool = False
+
+    @model_validator(mode="after")
+    def check_year_range(self):
+        if self.start_year and self.end_year and self.start_year > self.end_year:
+            raise ValueError("Start year must precede or equal end year")
+        return self
 
 
-def median_price_year(question: str) -> int | None:
-    match = _MEDIAN_PRICE.fullmatch(" ".join(question.split()))
-    return int(match["year"]) if match else None
+_METRICS = {
+    "sales_count": ('COUNT(*)', 'Sale count'),
+    "median_sale_price": ('ROUND((PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY s.sale_price))::numeric, 2)',
+                          'Median sale price (USD)'),
+    "average_sale_price": ('ROUND(AVG(s.sale_price), 2)', 'Average sale price (USD)'),
+}
 
 
-def market_snapshot(
-    db, year: int | None, market_id: int | None, market_name: str | None = None,
-) -> tuple[MarketSnapshot, QueryEvidence]:
-    conditions = ["b.approved", "NOT u.blacklist", "NOT s.blacklist", "s.closing_date IS NOT NULL"]
-    filters = ["Approved buildings only", "Flagged units and sales excluded", "Median and chart use sales with prices"]
-    if year is not None:
-        conditions.append(f"s.closing_date >= DATE '{year:04d}-01-01' AND s.closing_date < DATE '{year + 1:04d}-01-01'")
-        filters.insert(0, f"Closing dates in {year}")
-    if market_id is not None:
-        conditions.append(f"b.market_id = {market_id:d}")
-        filters.insert(0, f"Market: {market_name}")
+def public_research(db, request: PublicResearchRequest) -> tuple[str, QueryEvidence]:
+    metric_sql, metric_label = _METRICS[request.metric]
+    select = f'{metric_sql} AS "{metric_label}"'
+    filters = ["Approved buildings only", "Flagged units and sales excluded", "Miami-Dade market excluded"]
+    conditions = []
+    parameters = {}
+    if request.metric != "sales_count":
+        conditions.append("s.sale_price IS NOT NULL")
+    if request.start_year is not None:
+        conditions.append("s.closing_date >= :start_date")
+        parameters["start_date"] = date(request.start_year, 1, 1)
+        filters.append(f"Closing year from {request.start_year}")
+    if request.end_year is not None:
+        conditions.append("s.closing_date < :end_date")
+        parameters["end_date"] = date(request.end_year + 1, 1, 1)
+        filters.append(f"Closing year through {request.end_year}")
+    if request.building:
+        conditions.append("(STRPOS(LOWER(s.building_name), LOWER(:building)) > 0 OR STRPOS(LOWER(s.address), LOWER(:building)) > 0)")
+        parameters["building"] = request.building
+        filters.append(f"Building name or address contains {request.building}")
+    if request.street:
+        if request.street.casefold().rstrip(".") in {"collins", "collins ave", "collins avenue"}:
+            conditions.append(r"s.address ~* '\mCollins\s+(Avenue|Ave)\M'")
+            filters.append("Collins Avenue or Collins Ave in the building address")
+        else:
+            conditions.append("STRPOS(LOWER(s.address), LOWER(:street)) > 0")
+            parameters["street"] = request.street
+            filters.append(f"Building address contains {request.street}")
 
-    bands = []
-    for i in range(len(_PRICE_EDGES) + 1):
-        limits = []
-        if i > 0:
-            limits.append(f"s.sale_price >= {_PRICE_EDGES[i - 1]}")
-        if i < len(_PRICE_EDGES):
-            limits.append(f"s.sale_price < {_PRICE_EDGES[i]}")
-        bands.append(f"COUNT(*) FILTER (WHERE {' AND '.join(limits)}) AS band_{i}")
+    suffix = ""
+    if request.group_by == "year":
+        select = 'EXTRACT(YEAR FROM s.closing_date)::integer AS "Year", ' + select
+        conditions.append("s.closing_date IS NOT NULL")
+        suffix = '\nGROUP BY 1 ORDER BY 1 DESC LIMIT 100'
+        filters.append("Up to 100 most recent years with qualifying sales")
+    elif request.group_by == "building":
+        select = 's.building_name AS "Building", s.address AS "Address", ' + select
+        suffix = f'\nGROUP BY s.building_id, s.building_name, s.address ORDER BY "{metric_label}" DESC, "Building", "Address" LIMIT 10'
+        filters.append("Top 10 buildings by the selected metric")
+    elif request.metric != "sales_count":
+        suffix = "\nHAVING COUNT(*) > 0"
 
-    sql = f"""
-SELECT COUNT(*) AS sales, COUNT(DISTINCT b.id) AS buildings,
-       COUNT(s.sale_price) AS priced_sales,
-       percentile_cont(0.5) WITHIN GROUP (ORDER BY s.sale_price) AS median,
-       {', '.join(bands)}
-FROM public.core_condosale AS s
-JOIN public.core_condounit AS u ON s.condo_unit_id = u.id
-JOIN public.core_condobuilding AS b ON u.building_id = b.id
-WHERE {' AND '.join(conditions)}
-""".strip()
-    output, validation = safe_run(db, sql)
-    try:
-        payload = json.loads(output)
-        row = dict(zip(payload["columns"], payload["rows"][0], strict=True))
-        snapshot = MarketSnapshot(
-            sales=row["sales"], buildings=row["buildings"], priced_sales=row["priced_sales"],
-            median=Decimal(str(row["median"])) if row["median"] is not None else None,
-            bands=tuple(row[f"band_{i}"] for i in range(len(_PRICE_EDGES) + 1)),
-        )
-    except (ValueError, TypeError, KeyError, IndexError, InvalidOperation) as exc:
-        raise ResearchQueryError("The price analysis is temporarily unavailable.") from exc
-    return snapshot, QueryEvidence(validation.sql or sql, 1, tuple(filters))
-
-
-_COVERAGE_SQL = """
-SELECT
-    (SELECT COUNT(*) FROM public.core_condobuilding) AS buildings,
-    (SELECT COUNT(*) FROM public.core_condounit) AS units,
-    (SELECT COUNT(*) FROM public.core_condomarket) AS markets,
-    COUNT(*) AS sales,
-    EXTRACT(YEAR FROM MIN(closing_date))::integer AS first_year,
-    EXTRACT(YEAR FROM MAX(closing_date))::integer AS last_year,
-    ARRAY(
-        SELECT DISTINCT EXTRACT(YEAR FROM s.closing_date)::integer AS sale_year
-        FROM public.core_condosale AS s WHERE s.closing_date IS NOT NULL ORDER BY sale_year DESC
-    ) AS years,
-    (
-        SELECT COALESCE(json_agg(json_build_object('id', id, 'name', name) ORDER BY name, id), '[]'::json)
-        FROM public.core_condomarket
-    ) AS market_options
-FROM public.core_condosale
-"""
+    where = "\nWHERE " + "\n  AND ".join(conditions) if conditions else ""
+    sql = f"SELECT {select}\nFROM condo_public.eligible_sales AS s{where}{suffix}"
+    output, validation = safe_run(db, sql, parameters=parameters)
+    evidence = query_evidence(validation.sql or sql, output)
+    if evidence.row_count is None:
+        raise ResearchQueryError("The sales lookup could not complete. Try again in a moment.")
+    return output, replace(evidence, filters=tuple(filters), has_table=True)
 
 
 def collins_ranking_year(question: str) -> int | None:
@@ -142,23 +124,17 @@ def collins_ranking_year(question: str) -> int | None:
 
 
 def collins_ranking(db, year: int) -> tuple[str, QueryEvidence]:
-    sql = rf"""
-SELECT COALESCE(NULLIF(b.alt_name, ''), b.address) AS "Building",
-       b.address AS "Address", COUNT(*) AS "Sales"
-FROM public.core_condosale AS s
-JOIN public.core_condounit AS u ON u.id = s.condo_unit_id
-JOIN public.core_condobuilding AS b ON b.id = u.building_id
-LEFT JOIN public.core_condomarket AS m ON m.id = b.market_id
-WHERE b.address ~* '\mCollins\s+(Avenue|Ave)\M'
-  AND s.closing_date >= DATE '{year:04d}-01-01'
-  AND s.closing_date < DATE '{year + 1:04d}-01-01'
-  AND b.approved AND NOT u.blacklist AND NOT s.blacklist
-  AND m.name IS DISTINCT FROM 'Miami-Dade'
-GROUP BY b.id, b.alt_name, b.address
+    sql = r"""
+SELECT building_name AS "Building", address AS "Address", COUNT(*) AS "Sales"
+FROM condo_public.eligible_sales
+WHERE address ~* '\mCollins\s+(Avenue|Ave)\M'
+  AND closing_date >= :start_date
+  AND closing_date < :end_date
+GROUP BY building_id, building_name, address
 ORDER BY "Sales" DESC, "Building", "Address"
 LIMIT 5
 """.strip()
-    output, validation = safe_run(db, sql)
+    output, validation = safe_run(db, sql, parameters={"start_date": date(year, 1, 1), "end_date": date(year + 1, 1, 1)})
     evidence = query_evidence(validation.sql or sql, output)
     if evidence.row_count is None:
         raise ResearchQueryError("The Collins Avenue query failed. Try the question again.")

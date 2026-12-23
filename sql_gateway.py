@@ -209,7 +209,10 @@ def validate_sql(sql: str, row_limit: Optional[int] = None) -> ValidationResult:
     return ValidationResult(ok=True, sql=normalized)
 
 
-def safe_run(db: Any, sql: str, row_limit: Optional[int] = None, timeout_ms: int = DEFAULT_TIMEOUT_MS) -> tuple[str, ValidationResult]:
+def safe_run(
+    db: Any, sql: str, row_limit: Optional[int] = None, timeout_ms: int = DEFAULT_TIMEOUT_MS,
+    *, parameters: dict[str, Any] | None = None,
+) -> tuple[str, ValidationResult]:
     """
     Validate then execute. Returns (result_or_error_message, validation).
     Never executes invalid SQL.
@@ -219,13 +222,13 @@ def safe_run(db: Any, sql: str, row_limit: Optional[int] = None, timeout_ms: int
         return f"Query blocked by SQL gateway: {validation.error}", validation
 
     try:
-        output = _run_with_timeout(db, validation.sql, timeout_ms)
+        output = _run_with_timeout(db, validation.sql, timeout_ms, parameters)
         return output, validation
     except Exception as exc:
         return f"SQL execution error: {exc}", validation
 
 
-def _run_with_timeout(db: Any, sql: str, timeout_ms: int) -> str:
+def _run_with_timeout(db: Any, sql: str, timeout_ms: int, parameters: dict[str, Any] | None = None) -> str:
     """Run within a transaction with SET LOCAL statement_timeout."""
     engine = getattr(db, "_engine", None)
     if engine is not None:
@@ -236,7 +239,8 @@ def _run_with_timeout(db: Any, sql: str, timeout_ms: int) -> str:
             try:
                 conn.execute(text("SET TRANSACTION READ ONLY"))
                 conn.execute(text(f"SET LOCAL statement_timeout = {timeout_ms}"))
-                result_proxy = conn.execute(text(sql))
+                statement = text(sql)
+                result_proxy = conn.execute(statement, parameters) if parameters is not None else conn.execute(statement)
                 if result_proxy.returns_rows:
                     rows = result_proxy.fetchall()
                     headers = [str(key) for key in result_proxy.keys()]
@@ -251,4 +255,6 @@ def _run_with_timeout(db: Any, sql: str, timeout_ms: int) -> str:
             except Exception:
                 trans.rollback()
                 raise
+    if parameters is not None:
+        raise TypeError("Bound queries require a database engine")
     return db.run(sql)

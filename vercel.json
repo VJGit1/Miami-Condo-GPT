@@ -4,7 +4,7 @@
   "functions": {
     "app.py": {
       "maxDuration": 120,
-      "excludeFiles": "{.env*,sample_db.sql,prefix.py,boilerplate.py,examples.py,sandbox.py,generated/**,deploy/**,tests/**}"
+      "excludeFiles": "{.env*,sample_db.sql,prefix.py,boilerplate.py,generated/**,docs/**,deploy/**,tests/**}"
     }
   }
 }

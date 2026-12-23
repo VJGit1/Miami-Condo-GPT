@@ -17,6 +17,7 @@ from langchain_community.vectorstores import FAISS
 from langchain_openai import OpenAIEmbeddings
 from pydantic import BaseModel, ConfigDict, Field
 
+from pdf_report import write_pdf_report
 from sql_gateway import safe_run
 
 PLACES_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
@@ -79,6 +80,17 @@ class PlacesInput(BaseModel):
 class ShowChartInput(BaseModel):
     labels: list[str] = Field(..., description="Category labels from the latest query")
     values: list[float] = Field(..., description="Numeric values, one per label")
+
+
+class PdfReportInput(BaseModel):
+    title: str = Field(..., max_length=120, description="Report title")
+    paragraphs: list[str] = Field(
+        default_factory=list, max_length=12, description="Short summary paragraphs based only on query results",
+    )
+    columns: list[str] = Field(default_factory=list, max_length=12, description="Table column names, if any")
+    rows: list[list[str | float | int | None]] = Field(
+        default_factory=list, max_length=200, description="Table rows from the queries, one value per column",
+    )
 
 
 # --- Custom Tool Implementations ---
@@ -320,6 +332,22 @@ class ShowChartTool(BaseTool):
         )
 
 
+class CreatePdfReportTool(BaseTool):
+    name: str = "create_pdf_report"
+    description: str = (
+        "Create a downloadable PDF report from a title, summary paragraphs, and table rows. "
+        "Do not write code."
+    )
+    args_schema: Type[BaseModel] = PdfReportInput
+
+    def _run(self, title: str, paragraphs: list | None = None, columns: list | None = None, rows: list | None = None) -> str:
+        try:
+            filename = write_pdf_report(title, paragraphs or [], columns or [], rows or [])
+        except Exception as exc:
+            return escape(f"PDF generation failed: {exc}")
+        return f'PDF generated. <a href="/downloads/{filename}">Download PDF</a>'
+
+
 # --- Helpers & Setup Function ---
 
 def query_as_list(db: Any, query: str) -> list[str]:
@@ -377,10 +405,11 @@ def _proper_noun_tool(db: Any) -> Optional[BaseTool]:
 
 def setup_tools(db: Any, llm: Any, *, preview: bool = False) -> list[BaseTool]:
     """Initialize and assemble agent tools."""
+    if preview:
+        return []
     tools = _sql_tools(db, llm)
     tools.append(ShowChartTool())
-    if preview:
-        return tools
+    tools.append(CreatePdfReportTool())
 
     retriever_tool = _proper_noun_tool(db)
     if retriever_tool:
